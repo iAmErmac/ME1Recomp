@@ -102,6 +102,14 @@ me1 -skipintro -loadgame John00_01
 Use the save's folder name under `userdata/content/4D5307E8/00000001/`. Remove the
 options to launch normally.
 
+Add `-package-lzo native` to try faster package decompression on the supported Android
+disc build. The game uses its original decoder for blocks outside the native decoder's
+supported path. Remove the option to use the original decoder for every block.
+
+Use `-showfps` or `-showfps 1` for the compact game swap counter, or `-showfps 2` to
+also show the current Android panel refresh. The counter measures game swap submissions,
+not physical scanout, so use the panel field and device tools when checking presentation.
+
 Add `-developer 1` to write developer diagnostics to `userdata/me1.log`. They are
 off by default. Remove the option or use `-developer 0` to disable them on the next
 launch. Exhaustive guest kernel import tracing uses the separate `ME1_TRACE` and

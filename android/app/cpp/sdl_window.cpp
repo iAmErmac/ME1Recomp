@@ -69,24 +69,32 @@ namespace me1::app
 
     // The display's refresh fitted to the game's frame rate: at the game's own 30 fps cap,
     // 60 Hz rather than a phone's 120 (less power and heat; each frame shown twice), not 30,
-    // so a frame that misses its 33 ms waits a 17 ms refresh, not another 33 ms. Any other
-    // rate: the phone's choice (a fixed 120 can land on 60 on a 90 Hz panel). Android 11's
-    // ANativeWindow_setFrameRate, looked up at run time (the app runs from Android 10);
-    // checked once a second, as the rate can change in the game's Graphics tab.
+    // so a frame that misses its 33 ms waits a 17 ms refresh. For an explicit high-rate cap,
+    // vote for that rate so Android does not put an LTPO panel into a low-power mode while the
+    // guest is rendering. Android 11's ANativeWindow_setFrameRate is looked up at run time
+    // (the app runs from Android 10); the request is checked once a second, as the rate can
+    // change in the game's Graphics tab.
     static void UpdateDisplayRate(SDL_Window* window)
     {
         using SetFrameRateFn = int32_t (*)(ANativeWindow*, float, int8_t);
-        // From libandroid.so's own handle: dlsym(RTLD_DEFAULT) searches only the app's linker
-        // namespace, where the system's libandroid.so (linked in from the default one) isn't
-        // found. A public library, so dlopen just takes a reference to the loaded one.
+        // The NDK declaration is in <android/native_window.h>, but the exported symbol is in
+        // libnativewindow.so on current Android builds (older releases exposed it through
+        // libandroid.so). Keep the handle open for the function pointer's lifetime.
         static const auto setFrameRate = []() -> SetFrameRateFn {
-            void* const libandroid = dlopen("libandroid.so", RTLD_NOW);
-            auto* const fn =
-                libandroid ? reinterpret_cast<SetFrameRateFn>(dlsym(libandroid, "ANativeWindow_setFrameRate")) : nullptr;
-            if (!fn)
-                LOGI("Display refresh: no ANativeWindow_setFrameRate (Android 10, or {})",
-                    libandroid ? "not in libandroid.so" : "no libandroid.so");
-            return fn;
+            for (const char* library : { "libnativewindow.so", "libandroid.so" })
+            {
+                void* const handle = dlopen(library, RTLD_NOW | RTLD_LOCAL);
+                if (!handle)
+                    continue;
+                auto* const fn = reinterpret_cast<SetFrameRateFn>(dlsym(handle, "ANativeWindow_setFrameRate"));
+                if (fn)
+                {
+                    LOGT("Display refresh: using ANativeWindow_setFrameRate from {}", library);
+                    return fn;
+                }
+            }
+            LOGT("Display refresh: no ANativeWindow_setFrameRate (Android 10, or unavailable in system libraries)");
+            return nullptr;
         }();
         static std::chrono::steady_clock::time_point s_next;
         static ANativeWindow* s_window = nullptr;
@@ -105,17 +113,23 @@ namespace me1::app
         {
             // Normal for the first moments (no surface yet), so only once.
             if (!s_noWindowLogged)
-                LOGI("Display refresh: no window yet");
+                LOGT("Display refresh: no window yet");
             s_noWindowLogged = true;
             return;
         }
         if (nativeWindow == s_window && rate == s_rate)
             return;
-        // 30 fps: 60 Hz; anything else, or unlimited: the phone's own choice (0).
-        const float hz = rate == 30 ? 60.0f : 0.0f;
-        constexpr int8_t kFixedSource = 1; // ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE
-        const int32_t result = setFrameRate(nativeWindow, hz, kFixedSource);
-        LOGI("Display refresh: {} for {} fps (result {})", hz > 0 ? fmt::format("{} Hz requested", hz) : std::string("the phone's"),
+        // 30 fps: 60 Hz. Some high-refresh Android panels advertise rates above 120 Hz but
+        // consistently select 120 Hz as the stable high-rate mode for this surface; cap larger
+        // requests to that mode so -refreshrate 185 cannot create a 185/120 beat pattern.
+        const int effectiveRate = rate > 120 ? 120 : rate;
+        const float hz = effectiveRate == 30 ? 60.0f : effectiveRate > 0 ? float(effectiveRate) : 0.0f;
+        me1::gpu::SetDisplayRefreshRate(effectiveRate > 60 ? effectiveRate : 0);
+        // Keep the request adaptive so Android can select the active physical mode. The
+        // native limiter follows the same effective request above.
+        constexpr int8_t kAdaptiveSource = ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_DEFAULT;
+        const int32_t result = setFrameRate(nativeWindow, hz, kAdaptiveSource);
+        LOGT("Display refresh: {} for {} fps (result {})", hz > 0 ? fmt::format("{} Hz requested", hz) : std::string("the phone's"),
             rate, result);
         s_window = nativeWindow;
         s_rate = rate;

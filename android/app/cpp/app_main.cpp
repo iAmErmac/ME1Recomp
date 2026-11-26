@@ -15,6 +15,7 @@
 #include <SDL3/SDL_main.h>
 
 #include <android/log.h>
+#include <charconv>
 #include <cerrno>
 #include <csignal>
 #include <dlfcn.h>
@@ -45,6 +46,7 @@
 #include "ui/graphics_menu.h"
 
 #include "sdl_window.h"
+#include "package_decode.h"
 #include "vulkan_private_loader.h"
 #include "xenia_host_android.h"
 
@@ -146,6 +148,7 @@ namespace
 
     std::string pendingSave;
     bool skipIntroLogos = false;
+    std::optional<int> launchFrameRate;
 
     void ReadMovieConfig(PPCContext& ctx, uint8_t* base, PPCFunc* original)
     {
@@ -181,6 +184,7 @@ namespace
     void LoadAtStartup(PPCContext& ctx, uint8_t* base, PPCFunc* original)
     {
         original(ctx, base);
+        me1::app::ReportStartupPackageDecode();
         if (pendingSave.empty())
             return;
         if (!profileReady)
@@ -290,6 +294,16 @@ namespace
         return quote ? std::string_view::npos : pos;
     }
 
+    std::optional<int> ParseLaunchFrameRate(std::string_view text)
+    {
+        int rate = -1;
+        const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), rate);
+        if (error != std::errc{} || end != text.data() + text.size() ||
+            std::ranges::find(std::begin(me1::kFrameRates), std::end(me1::kFrameRates), rate) == std::end(me1::kFrameRates))
+            return std::nullopt;
+        return rate;
+    }
+
     void ConfigureStartupSave(std::string package, std::string_view guestArgs, const fs::path& userRoot)
     {
         if (package.size() >= 2 && (package.front() == '"' || package.front() == '\'') &&
@@ -325,6 +339,12 @@ namespace
         std::optional<bool> developer;
         bool loadRequested = false;
         bool loadValid = true;
+        const auto setLaunchFrameRate = [](std::string_view value) {
+            if (const auto rate = ParseLaunchFrameRate(value))
+                launchFrameRate = *rate;
+            else
+                LOGW("-refreshrate requires one of 30, 60, 90, 120, 144, 165, 185, 240, or 0");
+        };
         for (size_t pos = launchArgs.find_first_not_of(kLaunchWhitespace); pos != launchArgs.npos;
             pos = launchArgs.find_first_not_of(kLaunchWhitespace, pos))
         {
@@ -337,6 +357,29 @@ namespace
                     LOGW("-skipintro requires the supported disc build");
                 else
                     skipIntroLogos = true;
+            }
+            else if (token == "-showfps")
+            {
+                // Consumed by the standalone Java activity; do not pass the launcher-only
+                // overlay switch or its optional display mode into the guest command line.
+                const size_t value = launchArgs.find_first_not_of(kLaunchWhitespace, pos);
+                if (value != launchArgs.npos && launchArgs[value] != '-')
+                    pos = LaunchTokenEnd(launchArgs, value);
+            }
+            else if (token.starts_with("-showfps="))
+            {
+                // The standalone Java activity parses the optional display mode.
+            }
+            else if (token == "-package-lzo")
+            {
+                const size_t value = launchArgs.find_first_not_of(kLaunchWhitespace, pos);
+                if (value == launchArgs.npos || launchArgs[value] == '-')
+                {
+                    LOGW("-package-lzo requires profile, verify, or native");
+                    continue;
+                }
+                pos = LaunchTokenEnd(launchArgs, value);
+                me1::app::ConfigurePackageDecode(launchArgs.substr(value, pos - value));
             }
             else if (token == "-developer")
             {
@@ -352,6 +395,21 @@ namespace
                     developer = setting == "1";
                 else
                     LOGW("-developer requires 0 or 1");
+            }
+            else if (token == "-refreshrate")
+            {
+                const size_t value = launchArgs.find_first_not_of(kLaunchWhitespace, pos);
+                if (value == launchArgs.npos || launchArgs[value] == '-')
+                {
+                    LOGW("-refreshrate requires a supported frame rate");
+                    continue;
+                }
+                pos = LaunchTokenEnd(launchArgs, value);
+                setLaunchFrameRate(launchArgs.substr(value, pos - value));
+            }
+            else if (token.starts_with("-refreshrate="))
+            {
+                setLaunchFrameRate(token.substr(std::string_view("-refreshrate=").size()));
             }
             else if (token == "-loadgame")
             {
@@ -606,6 +664,10 @@ int main(int argc, char* argv[])
     me1::apu::InitializeXmaHardware();
 
     me1::LoadSettings(userRoot);
+    if (launchFrameRate.has_value())
+    {
+        me1::gpu::SetFrameRate(*launchFrameRate);
+    }
     if (options.flatGameRoot)
         cvars::dao_gpu_renderer = "native";
     VfsMountRussianText(gameRoot);

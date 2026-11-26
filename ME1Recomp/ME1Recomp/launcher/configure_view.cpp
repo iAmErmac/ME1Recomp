@@ -29,7 +29,7 @@ namespace me1::launcher
         static_assert(std::size(kAnisotropicNames) == std::size(kAnisotropicLevels));
         // The names of kFrameRates.
         constexpr const char* kFrameRateNames[] = { "30 fps (original)", "60 fps", "90 fps", "120 fps", "144 fps",
-            "165 fps", "240 fps", "Unlimited" };
+            "165 fps", "185 fps", "240 fps", "Unlimited" };
         static_assert(std::size(kFrameRateNames) == std::size(kFrameRates));
         constexpr const char* kMotionBlurNames[] = { "Off", "Low", "High" };
         static_assert(std::size(kMotionBlurNames) == kMaxMotionBlur + 1);

@@ -99,6 +99,7 @@ add_library(me1-frontend OBJECT
     ${ME1_SRC}/input/input.cpp
     ${ME1_SRC}/apu/audio_output.cpp
     app_main.cpp
+    package_decode.cpp
     app_stubs.cpp
     sdl_window.cpp
     virtual_pad_jni.cpp

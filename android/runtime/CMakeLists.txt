@@ -97,6 +97,7 @@ function(xe_add_gas_sources target)
     target_sources(${target} PRIVATE ${ARGN})
 endfunction()
 include(${ME1_SHARED_XENIA}/ffmpeg.cmake)
+target_sources(libavutil PRIVATE ${XE_TP}/FFmpeg/libavutil/lzo.c)
 
 # ---------------------------------------------------------------- the runtime
 

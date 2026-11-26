@@ -114,13 +114,6 @@ namespace me1
             s.anisotropicFiltering = 0;
         if (std::ranges::find(kFrameRates, s.frameRate) == std::end(kFrameRates))
             s.frameRate = defaults.frameRate;
-#ifdef __ANDROID__
-        // On a phone only 30 and 60: above 60 (and unlimited, some 480 fps in the menus) the menus and
-        // loading screens flicker, black with their text drawn over the previous frames (the game draws
-        // them over the last frame and is tuned for 30).
-        if (s.frameRate == 0 || s.frameRate > 60)
-            s.frameRate = 60;
-#endif
         s.hdrPaperWhite = std::clamp(s.hdrPaperWhite, kHdrMinNits, kHdrMaxPaperWhite);
         s.hdrPeak = std::clamp(s.hdrPeak, s.hdrPaperWhite, kHdrMaxPeak);
         s.motionBlur = std::clamp(s.motionBlur, 0, kMaxMotionBlur);
@@ -332,7 +325,7 @@ vsync = {}
 # turning it on from "off" takes effect at the next start.
 low_latency = "{}"
 # Frames per second: 30 (the game's own lock, as on the console; the default), 60, 90, 120,
-# 144, 165, 240, or 0 for unlimited. The game was tuned for 30: above it is experimental.
+# 144, 165, 185, 240, or 0 for unlimited. The game was tuned for 30: above it is experimental.
 frame_rate = {}
 # HDR output. On an HDR display, SDR white is shown at hdr_paper_white nits and
 # highlights go up to hdr_peak nits: the 3D scenes are rendered in HDR (the

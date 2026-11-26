@@ -30,6 +30,10 @@ namespace me1::gpu
     // Graphics tab).
     int FrameRate();
     void SetFrameRate(int frameRate);
+    // The refresh selected for the native window. Above-60 pacing follows the lower of
+    // the requested game rate and this cadence so a high request cannot beat against
+    // a lower physical panel mode.
+    void SetDisplayRefreshRate(int frameRate);
     // Switches between the game's own 30 fps and the last other rate (60 if none;
     // the F10 hotkey).
     void ToggleGameFrameRate();

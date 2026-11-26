@@ -14,10 +14,20 @@ extern "C" JNIEXPORT void JNICALL Java_com_udarmolota_xdroid360_VirtualPad_nativ
     me1::input::SetVirtualPad(uint16_t(buttons), leftX, leftY, rightX, rightY, leftTrigger, rightTrigger);
 }
 
-// Frames the game presented so far (Xenia swaps), for the performance overlay.
-extern "C" JNIEXPORT jlong JNICALL Java_com_udarmolota_xdroid360_GameActivity_nativeGetPresentedFrames(JNIEnv*, jclass)
+// Game swap submissions so far, for the opt-in performance overlay. This is not physical scanout.
+static jlong SubmittedFrames()
 {
     return jlong(xe::gpu::dao_trace::SwapCount());
+}
+
+extern "C" JNIEXPORT jlong JNICALL Java_com_udarmolota_xdroid360_GameActivity_nativeGetPresentedFrames(JNIEnv*, jclass)
+{
+    return SubmittedFrames();
+}
+
+extern "C" JNIEXPORT jlong JNICALL Java_com_ermac_me1_GameActivity_nativeGetSubmittedFrames(JNIEnv*, jclass)
+{
+    return SubmittedFrames();
 }
 
 // The interface version this library was built for (the launcher's GameActivity must match).

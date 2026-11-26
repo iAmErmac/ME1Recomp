@@ -18,6 +18,7 @@ namespace me1::gpu
 
     // -1: not changed at runtime, use the setting.
     static std::atomic<int> s_frameRateOverride{ -1 };
+    static std::atomic<int> s_displayRefreshRate{ 0 };
 
     int FrameRate()
     {
@@ -29,6 +30,15 @@ namespace me1::gpu
     {
         s_frameRateOverride = frameRate;
         LOGI("Frame rate: {}", FrameRateName(frameRate));
+    }
+
+    void SetDisplayRefreshRate(int frameRate)
+    {
+        if (frameRate < 1 || frameRate > 1000)
+            frameRate = 0;
+        const int previous = s_displayRefreshRate.exchange(frameRate, std::memory_order_relaxed);
+        if (previous != frameRate)
+            LOGT("Display cadence: {} Hz", frameRate);
     }
 
     void ToggleGameFrameRate()
@@ -51,7 +61,10 @@ namespace me1::gpu
     {
         using Clock = std::chrono::steady_clock;
         static Clock::time_point s_next;
-        const int frameRate = FrameRate();
+        const int requestedRate = FrameRate();
+        const int displayRate = s_displayRefreshRate.load(std::memory_order_relaxed);
+        const int frameRate = requestedRate > 0 && displayRate > 0
+            ? std::min(requestedRate, displayRate) : requestedRate;
         if (!FrameRateAbove60(frameRate) || frameRate == 0)
         {
             s_next = {};
