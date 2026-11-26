@@ -17,13 +17,13 @@
 #include "kernel/thread.h"
 #include "kernel/types.h"
 
-// Logs the first few calls of an import; later calls are silent.
+// Trace only the first few calls of each audio import.
 #define APU_LOG_FIRST(...)                                                    \
     do                                                                        \
     {                                                                         \
         static std::atomic<uint32_t> s_calls{ 0 };                            \
-        if (s_calls.fetch_add(1, std::memory_order_relaxed) < 3)              \
-            LOGI(__VA_ARGS__);                                                \
+        if (me1::log::TraceEnabled() && s_calls.fetch_add(1, std::memory_order_relaxed) < 3) \
+            LOGT(__VA_ARGS__);                                                \
     } while (0)
 
 namespace me1::apu

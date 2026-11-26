@@ -20,7 +20,7 @@ namespace me1::kernel
 
     static void W32(uint32_t address, uint32_t value) { *g_memory.Translate<u32>(address) = value; }
 
-    static void CreateKernelVariables()
+    static void CreateKernelVariables(std::string_view launchArgs)
     {
         auto alloc = [](uint32_t size) { return KernelAlloc(size, 16); };
 
@@ -42,8 +42,18 @@ namespace me1::kernel
         *g_memory.Translate<u16>(version + 6) = 0;
         s_kernelVariables[0x158] = version;
 
-        const uint32_t commandLine = alloc(0x200);
-        strcpy(g_memory.Translate<char>(commandLine), "\"default.xex\"");
+        constexpr uint32_t kGuestCommandLineCapacity = 0x200;
+        std::string guestCommandLine = "\"default.xex\"";
+        if (launchArgs.size() > kGuestCommandLineCapacity - guestCommandLine.size() - 2)
+            LOGW("Guest launch arguments exceed the Xbox command line capacity");
+        else if (!launchArgs.empty())
+        {
+            guestCommandLine += ' ';
+            guestCommandLine += launchArgs;
+            LOGT("Guest launch arguments: {} bytes", launchArgs.size());
+        }
+        const uint32_t commandLine = alloc(kGuestCommandLineCapacity);
+        memcpy(g_memory.Translate<char>(commandLine), guestCommandLine.c_str(), guestCommandLine.size() + 1);
         s_kernelVariables[0x1AE] = commandLine;
 
         const uint32_t moduleHandle = alloc(4);
@@ -112,7 +122,8 @@ namespace me1::kernel
         return 0;
     }
 
-    bool LoadXex(const std::filesystem::path& path, const std::filesystem::path& patchPath)
+    bool LoadXex(const std::filesystem::path& path, const std::filesystem::path& patchPath,
+        std::string_view launchArgs)
     {
         auto file = LoadFile(path);
         if (file.empty())
@@ -232,7 +243,7 @@ namespace me1::kernel
         }
 
         // Kernel variable imports.
-        CreateKernelVariables();
+        CreateKernelVariables(launchArgs);
         auto* imports = reinterpret_cast<const Xex2ImportHeader*>(getOptHeaderPtr(file.data(), XEX_HEADER_IMPORT_LIBRARIES));
         if (imports)
         {

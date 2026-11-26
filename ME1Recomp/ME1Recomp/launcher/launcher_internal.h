@@ -87,8 +87,7 @@ namespace me1::launcher
     constexpr float kHintIcon = 30.0f, kHintGap = 8.0f, kHintTextSize = 19.0f;
 
     enum class View { Main, Configure, Mods, Saves, Dlc, Update, Install };
-    // Graphics, Display, Patches, Advanced.
-    constexpr int kConfigureTabs = 4;
+    constexpr int kConfigureTabs = 3;
 
     struct Texture
     {

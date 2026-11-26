@@ -1,7 +1,7 @@
 """Patches the XenonRecomp submodule with the XDroid360 games' one recompiler patch script:
 recomp/scripts/patch_recompiler.py of the public DAORecomp fork, at a pinned commit (the same
 script builds the launcher's libxenonrecomp.so, so SoD's code is recompiled exactly as on the
-phone). It holds DAO's and State of Decay's instructions and fixes, the timebase hook in
+phone). It includes the Mass Effect VMX and guest memory barrier fixes, the timebase hook in
 ppc_context.h, the Xenon disassembler dialect and absolute config paths.
 
 The script comes from XDROID360_ROOT/recomp when that checkout has the commit, else from
@@ -21,9 +21,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "udarmolota/Dragon-Age-Origins-Recomp-Android"
-COMMIT = "86b9d0b1a0af40a44439e9310f02f8c3f2489510"
+COMMIT = "b7bd9be312a2160b03592b5b0177047629c36d45"
 SCRIPT = "scripts/patch_recompiler.py"
-SHA256 = "f007dcf14c2bc8579bebe404d8d466351e6858f2104cbcb5b5aad6793726d936"
+SHA256 = "73c9c1bb955d76cd709f0bf510e73694be404a821f6a1ff57d342d2ac7ec9e10"
 XENONRECOMP_COMMIT = "ddd128bcca99fe8bfbb99bea583c972351fa6ace"
 
 

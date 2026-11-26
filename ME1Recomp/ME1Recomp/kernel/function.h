@@ -120,8 +120,16 @@ namespace me1::bridge::detail
 }
 
 #define ME1_IMPORT_AS(importName, func) \
-    PPC_FUNC(__imp__##importName)     {         (void)base;         ::me1::kernel::NoteImport(#importName, ctx); \
-        LOGT(#importName "({:08X}, {:08X}, {:08X}, {:08X}) lr {:08X}", ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, uint32_t(ctx.lr));         ::me1::bridge::detail::InvokeImpl<&func>(ctx, &func);     }
+    PPC_FUNC(__imp__##importName) \
+    { \
+        (void)base; \
+        ::me1::kernel::NoteImport(#importName, ctx); \
+        if (::me1::log::FullTraceEnabled()) \
+            ::me1::log::Write(::me1::log::Level::Trace, \
+                fmt::format(#importName "({:08X}, {:08X}, {:08X}, {:08X}) lr {:08X}", \
+                    ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, uint32_t(ctx.lr))); \
+        ::me1::bridge::detail::InvokeImpl<&func>(ctx, &func); \
+    }
 
 #define ME1_IMPORT(name) ME1_IMPORT_AS(name, name)
 

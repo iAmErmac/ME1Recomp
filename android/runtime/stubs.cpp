@@ -10,24 +10,16 @@
 #include "settings.h"
 #include "ui/cheats.h"
 #include "ui/keyboard.h"
-#include "ui/menu_movies.h"
 #include "ui/notice.h"
-#include "ui/photo_mode.h"
 
 // ------------------------------------------------------------------ UI
 
 namespace me1::ui
 {
-    // The START menu's movie (Photo Mode and Cheats rows; their actions are no-ops here),
-    // as photo_mode.cpp installs it on Windows.
-    void InitializePhotoMode() { InstallPauseMenuMovie(); }
-    void TogglePhotoMode() {}
-    void ToggleCheats() {}
     bool CheatsAvailable() { return false; }
     bool KeyboardHoldsInput() { return false; }
     bool CheatsOpen() { return false; }
     uint16_t CheatsFilterButtons(uint16_t buttons) { return buttons; }
-    uint16_t PhotoModeFilterButtons(uint16_t buttons) { return buttons; }
     void ShowNotice(std::string text) { LOGW("Notice: {}", text); }
 
     // No screen: the default text is the answer, as the console's keyboard stub gave.

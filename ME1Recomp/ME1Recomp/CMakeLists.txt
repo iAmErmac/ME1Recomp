@@ -42,7 +42,6 @@ if (ME1_LAUNCHER_ONLY)
     list(APPEND ME1_LAUNCHER_SOURCES
         ${CMAKE_CURRENT_SOURCE_DIR}/ui/erf.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/kernel/title_update.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/patches/patches.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/settings.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/files.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/log.cpp

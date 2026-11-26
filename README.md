@@ -43,16 +43,69 @@ Early work.
 
 ## Building on the PC
 
-Layout next to this checkout: the extracted disc in `../game` (with `default.xex` at its root),
-the generated code in `../ppc`.
+To build the pinned XenonRecomp host tool without game data, run this Windows-first command from
+the checkout root:
 
-1. Patch XenonRecomp: `python scripts/patch_xenonrecomp.py`, then
-   `python scripts/patch_xenonrecomp_me1.py`, and build it.
-2. Generate the code: `XenonRecomp config/ME1.toml XenonRecomp/XenonUtils/ppc_context.h`.
-3. Configure `ME1Recomp/` with CMake and Ninja, using `ME1Recomp/cmake/clang-cl-xwin.cmake`
-   (`ME1_LLVM_BIN`, `ME1_WINSYSROOT`). `XDROID360_ROOT` names an XDroid360 checkout with its
-   `recomp` submodule (Xenia and its third-party sources). `ME1_PPC_DIR` names the generated code.
-4. Run `ME1Recomp.exe <game folder> --play`.
+```powershell
+python -I scripts/build_host.py
+```
+
+It stages both pinned XenonRecomp patches and all patched build output under the ignored
+`build/xenonrecomp/` tree, then configures and builds the `XenonRecomp` CMake target with
+clang-cl, Ninja, and the local Visual Studio C++ SDK. It discovers clang-cl from `clang-cl` on
+`PATH` or an installed Android NDK; set `ME1_HOST_CLANG_CL`, `ME1_HOST_NINJA`, or
+`ME1_HOST_VSDEVCMD` to override discovery. Pass `--generator` only when using another local CMake
+generator.
+
+After extracting your supported copy of the game to a local directory, run the code generator.
+Use the executable path printed by the build command. For the default Ninja build:
+
+```powershell
+python -I scripts/recompile_game.py --game-dir ../game `
+    --recompiler build/xenonrecomp/cmake/XenonRecomp/XenonRecomp.exe `
+    --context build/xenonrecomp/source/XenonUtils/ppc_context.h
+```
+
+The generator checks `default.xex` against the supported SHA-256 and writes to a new ignored
+`build/ppc` directory. Set `--output` to generate into a different directory.
+
+Pass that output as `ME1_PPC_DIR` when configuring the Android native build. To build the Windows
+development executable, configure `ME1Recomp/` with CMake and Ninja using
+`ME1Recomp/cmake/clang-cl-xwin.cmake` (`ME1_LLVM_BIN`, `ME1_WINSYSROOT`). Set
+`XDROID360_ROOT` to a checkout with its `recomp` submodule (Xenia and its third-party sources).
+Then run `ME1Recomp.exe <game folder> --play`.
+
+## Standalone Android APK
+
+With the generated PPC files, pinned XDroid360 build dependencies and a local Android NDK,
+run `scripts/build_android.ps1` from PowerShell. The script cross-compiles the native game and
+SDL libraries for arm64-v8a and packages them with the Gradle project in `android/standalone`.
+Use `Get-Help ./scripts/build_android.ps1 -Full` for the build options. The default debug APK is
+`android/standalone/app/build/outputs/apk/debug/app-debug.apk`.
+
+Place `default.xex`, `Layer0/` and `Layer1/` directly in `/sdcard/MassEffect1/`. Use the pinned
+XDroid360 shader translator, built for Windows by `android/tools/shaderlib`, to prepare the
+native shader library at `userdata/nfsmw_shaders.nfsp` in that folder. The app asks for storage
+access before launching the game and stores saves, configuration and logs under `userdata/`.
+Pass `-ShaderLibrary <path-to-nfsmw_shaders.nfsp>` to build a private APK that installs the library
+on its first launch if the destination file is missing. The standalone activity uses the
+XDroid360 touch controller overlay.
+
+On first launch, the app creates `/sdcard/MassEffect1/commandline.txt` if it is missing.
+Keep `me1` as the first token. On the supported disc build, use `-skipintro` to skip
+the startup logos and `-loadgame <package>` to load a specific save. For example:
+
+```text
+me1 -skipintro -loadgame John00_01
+```
+
+Use the save's folder name under `userdata/content/4D5307E8/00000001/`. Remove the
+options to launch normally.
+
+Add `-developer 1` to write developer diagnostics to `userdata/me1.log`. They are
+off by default. Remove the option or use `-developer 0` to disable them on the next
+launch. Exhaustive guest kernel import tracing uses the separate `ME1_TRACE` and
+`ME1_TRACE_AFTER` process environment settings.
 
 ## Licence
 

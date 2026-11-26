@@ -14,7 +14,6 @@
 #include "mods/convert/convert.h"
 #include "ui/graphics_menu.h"
 #include "ui/keyboard.h"
-#include "ui/photo_mode.h"
 #include "ui/cheats.h"
 #include "program.h"
 #include "settings.h"
@@ -348,7 +347,6 @@ int main(int argc, char** argv)
     }
     // The Options menu's Graphics tab is patched into the menu the mods leave.
     me1::ui::InitializeGraphicsMenu();
-    me1::ui::InitializePhotoMode();
     // ME1_AUDIO=null runs without sound output.
     if (const char* audio = getenv("ME1_AUDIO"); !audio || strcmp(audio, "null") != 0)
         me1::apu::InitializeAudioOutput();

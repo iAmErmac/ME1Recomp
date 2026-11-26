@@ -1,9 +1,8 @@
-"""Adds the VMX instructions Mass Effect needs that the XDroid360 games' shared recompiler patch
-(scripts/patch_xenonrecomp.py) does not have yet. Run it after that script. Meant to move into
-the shared patch script (DAORecomp fork, scripts/patch_recompiler.py) once checked.
+"""Adds the Mass Effect VMX instructions for older shared recompiler patches. Run after
+scripts/patch_xenonrecomp.py. The current shared patch already supplies these instructions.
 
 ME1's default.xex has 202 sites: vandc 157, vnor 27, vpkuhus128 6, vpkuwus128 6, vctuxs 6.
-Idempotent (looks for its marker).
+Accepts a complete existing set of instruction cases.
 
 usage: python scripts/patch_xenonrecomp_me1.py [<XenonRecomp checkout>]   (default: ./XenonRecomp)
 """
@@ -39,9 +38,13 @@ def main():
     root = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent / 'XenonRecomp')
     path = root / 'XenonRecomp' / 'recompiler.cpp'
     text = path.read_text(encoding='utf-8')
-    if MARKER in text:
+    case_labels = [line.split(':', 1)[0] + ':' for line in CASES.splitlines() if line.startswith('    case ')]
+    case_counts = [text.count(label) for label in case_labels]
+    if all(count == 1 for count in case_counts):
         print(f'already patched: {path}')
         return
+    if any(case_counts) or MARKER in text:
+        sys.exit(f'{path}: partial or duplicate ME1 instruction cases')
     if text.count(ANCHOR) != 1:
         sys.exit(f'{path}: anchor "case PPC_INST_VAND:" not found exactly once')
     path.write_text(text.replace(ANCHOR, CASES + ANCHOR), encoding='utf-8')

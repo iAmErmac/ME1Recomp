@@ -256,14 +256,6 @@ namespace me1
         s.windowWidth = video["window_width"].value_or(s.windowWidth);
         s.windowHeight = video["window_height"].value_or(s.windowHeight);
 
-        if (const auto* patches = table["patches"].as_table())
-        {
-            for (const auto& [key, value] : *patches)
-            {
-                if (const auto enabled = value.value<bool>())
-                    s.patches[std::string(key.str())] = *enabled;
-            }
-        }
         if (const auto* mods = table["mods"].as_array())
         {
             for (const auto& node : *mods)
@@ -369,9 +361,6 @@ conversation_fov = {}
 fullscreen = {}
 window_width = {}
 window_height = {}
-
-# Code patches (true = on). Unlisted patches use their default.
-[patches]
 )",
             s.showLauncher, s.checkForUpdates,
             s.updateChannelChosen ? fmt::format("update_channel = \"{}\"", UpdateChannelName(s.updateChannel))
@@ -382,14 +371,6 @@ window_height = {}
             s.hdr, s.hdrPaperWhite, s.hdrPeak, HdrQualityName(s.hdrHighQuality), s.anisotropicFiltering, s.shadows, s.postProcessing,
             MotionBlurName(s.motionBlur), s.fov, s.conversationFov, s.fullscreen,
             s.windowWidth, s.windowHeight);
-        for (const auto& [id, enabled] : s.patches)
-        {
-            // Quoted unless a bare TOML key (one quoted by hand may hold anything).
-            const bool bare = !id.empty() && std::ranges::all_of(id, [](char c)
-                { return std::isalnum(uint8_t(c)) || c == '_' || c == '-'; });
-            out += fmt::format("{} = {}\n", bare ? id : Quote(id), enabled);
-        }
-
         out += "\n# Mods: folders under mods/, in load order (later mods win over earlier ones).\n";
         for (const auto& mod : s.mods)
             out += fmt::format("[[mods]]\nfolder = {}\nenabled = {}\n\n", Quote(mod.folder), mod.enabled);

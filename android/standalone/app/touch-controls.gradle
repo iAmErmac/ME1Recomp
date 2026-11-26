@@ -1,0 +1,29 @@
+def xdroidRoot = file(project.findProperty('me1.xdroid360Root')
+        ?: "${rootProject.projectDir}/../../build/deps/XDroid360")
+def upstreamJava = new File(xdroidRoot, 'android/app/src/main/java')
+def padPackage = 'com/udarmolota/xdroid360'
+def upstreamLicense = new File(xdroidRoot, 'LICENSE')
+def generatedPad = layout.buildDirectory.dir('generated/xdroid360Touch')
+
+def stageTouchControls = tasks.register('stageTouchControls', Sync) {
+    from(upstreamJava) {
+        include "${padPackage}/VirtualPad.java", "${padPackage}/VirtualPadView.java"
+        into 'java'
+    }
+    from(upstreamLicense) {
+        into 'assets/notices'
+        rename { 'XDroid360-touch.txt' }
+    }
+    into generatedPad
+    doFirst {
+        ['VirtualPad.java', 'VirtualPadView.java'].each { name ->
+            if (!new File(upstreamJava, "${padPackage}/${name}").isFile()) {
+                throw new GradleException("Missing XDroid360 touch sources in ${xdroidRoot}. Set -Pme1.xdroid360Root.")
+            }
+        }
+    }
+}
+
+android.sourceSets.main.java.srcDir(generatedPad.map { it.dir('java') })
+android.sourceSets.main.assets.srcDir(generatedPad.map { it.dir('assets') })
+tasks.named('preBuild').configure { dependsOn stageTouchControls }

@@ -139,7 +139,6 @@ add_library(daodroid-runtime STATIC
     ${ME1_SRC}/gpu/xenia_memory.cpp
     ${ME1_SRC}/content/installed.cpp
     ${ME1_SRC}/content/save_backups.cpp
-    ${ME1_SRC}/patches/patches.cpp
     ${ME1_SRC}/ui/erf.cpp
     ${ME1_SRC}/ui/menu_movies.cpp
     ${ME1_SRC}/ui/graphics_menu.cpp

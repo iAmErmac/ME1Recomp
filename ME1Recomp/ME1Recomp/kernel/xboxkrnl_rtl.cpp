@@ -640,7 +640,10 @@ namespace me1::imp
             break;
         default:
         unknown:
-            LOGW("ExGetXConfigSetting({:#x}, {:#x}) unknown", category, setting);
+            if (category == 0x03 && setting == 0x02)
+                LOGT("ExGetXConfigSetting({:#x}, {:#x}) unknown", category, setting);
+            else
+                LOGW("ExGetXConfigSetting({:#x}, {:#x}) unknown", category, setting);
             return X_STATUS_INVALID_PARAMETER;
         }
 

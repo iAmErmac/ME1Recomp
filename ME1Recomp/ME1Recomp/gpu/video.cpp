@@ -287,9 +287,9 @@ namespace me1::imp
         // Before the count: the count lets the game's thread start the next frame.
         if (bufferPtr)
             me1::gpu::XeniaLowLatencyFrameSwapped();
-        g_video.swapCount++;
-        if (g_video.swapCount == 1 || (g_video.swapCount % 600) == 0)
-            LOGI("VdSwap #{}", g_video.swapCount.load());
+        const uint64_t swap = ++g_video.swapCount;
+        if (swap == 1 || (swap % 600) == 0)
+            LOGT("VdSwap #{}", swap);
         me1::gpu::FrameSwapped();
         if (!bufferPtr)
             return;

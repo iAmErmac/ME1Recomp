@@ -138,8 +138,6 @@ namespace me1
         int windowWidth = 1280;
         int windowHeight = 720;
 
-        // Code patches by id (patches/patches.h); missing ids use the patch default.
-        std::map<std::string, bool, std::less<>> patches;
         std::vector<ModState> mods;
     };
 

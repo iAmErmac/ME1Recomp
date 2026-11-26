@@ -15,6 +15,7 @@
 #include <SDL3/SDL_main.h>
 
 #include <android/log.h>
+#include <cerrno>
 #include <csignal>
 #include <dlfcn.h>
 #include <link.h>
@@ -24,8 +25,10 @@
 
 #include "apu/audio.h"
 #include "apu/audio_output.h"
+#include "content/content.h"
 #include "gpu/video.h"
 #include "gpu/xenia_host.h"
+#include "xenia/base/cvar.h"
 #include "xenia/gpu/d3d12/dao_frame_trace.h"
 #include "input/input.h"
 #include "kernel/function.h"
@@ -40,11 +43,12 @@
 #include "settings.h"
 #include "text.h"
 #include "ui/graphics_menu.h"
-#include "ui/photo_mode.h"
 
 #include "sdl_window.h"
 #include "vulkan_private_loader.h"
 #include "xenia_host_android.h"
+
+DECLARE_string(dao_gpu_renderer);
 
 using namespace me1::kernel;
 namespace fs = std::filesystem;
@@ -69,7 +73,7 @@ namespace me1
             std::lock_guard lock(mutex);
             count = ++counts[name];
         }
-        if (count <= 3 || log::TraceEnabled())
+        if (count <= 3 || log::FullTraceEnabled())
         {
             LOGW("Unimplemented import {} ({:08X}, {:08X}, {:08X}, {:08X}) lr {:08X}{}", name, ctx.r3.u32, ctx.r4.u32,
                 ctx.r5.u32, ctx.r6.u32, uint32_t(ctx.lr), count == 3 ? " (further calls muted)" : "");
@@ -135,9 +139,111 @@ namespace
     struct Options
     {
         fs::path installRoot;
+        bool flatGameRoot = false;
         std::string vulkanDriver;
         std::string nativeLibDir;
     };
+
+    std::string pendingSave;
+    bool skipIntroLogos = false;
+
+    void ReadMovieConfig(PPCContext& ctx, uint8_t* base, PPCFunc* original)
+    {
+        // The disc's logo initializer reads StartupMovie here. Reading the empty
+        // key uses GetArray's normal missing-key path and leaves the loader movie alone.
+        constexpr uint32_t kStartupMovieLookupReturn = 0x8223BA14;
+        constexpr uint32_t kStartupMovieKey = 0x820C6194;
+        constexpr uint32_t kEmptyString = 0x820C2EB8;
+        if (skipIntroLogos && ctx.lr == kStartupMovieLookupReturn && ctx.r5.u32 == kStartupMovieKey)
+        {
+            ctx.r5.u64 = kEmptyString;
+            LOGI("Skipping startup logo movies");
+        }
+        original(ctx, base);
+    }
+
+    bool profileReady = false;
+    std::chrono::steady_clock::time_point startAttempts;
+
+    // The title screen's UnrealScript thunk calls this after Start to load the profile.
+    void ProfileLoaded(PPCContext& ctx, uint8_t* base, PPCFunc* original)
+    {
+        constexpr uint32_t kTitleSignInReturn = 0x8290FFFC;
+        const bool titleSignIn = !pendingSave.empty() && ctx.lr == kTitleSignInReturn;
+        original(ctx, base);
+        if (titleSignIn)
+        {
+            profileReady = true;
+            me1::input::SetStartupStart(false);
+        }
+    }
+
+    void LoadAtStartup(PPCContext& ctx, uint8_t* base, PPCFunc* original)
+    {
+        original(ctx, base);
+        if (pendingSave.empty())
+            return;
+        if (!profileReady)
+        {
+            // Wait for the title world, then pass Start through the game's normal input
+            // path. The title can begin polling after its transition animation.
+            constexpr uint32_t kWorldGlobal = 0x82EAEAB4;
+            const uint32_t world = *g_memory.Translate<u32>(kWorldGlobal);
+            const uint32_t level = world ? uint32_t(*g_memory.Translate<u32>(world + 84)) : 0;
+            if (!level || !*g_memory.Translate<u32>(level + 60))
+            {
+                me1::input::SetStartupStart(false);
+                return;
+            }
+            using namespace std::chrono;
+            const auto now = steady_clock::now();
+            if (startAttempts == steady_clock::time_point{})
+                startAttempts = now;
+            const auto elapsed = duration_cast<milliseconds>(now - startAttempts);
+            if (elapsed < seconds(15))
+                me1::input::SetStartupStart(elapsed % seconds(1) < milliseconds(200));
+            else
+            {
+                me1::input::SetStartupStart(false);
+                LOGW("Startup save '{}': title sign-in did not complete", pendingSave);
+                pendingSave.clear();
+            }
+            return;
+        }
+        // FEngineLoop::Tick just finished processing deferred commands. Load Career
+        // submits this same command via the engine's FExec interface.
+        constexpr uint32_t kEngineGlobal = 0x82EAEA3C;
+        constexpr uint32_t kLogGlobal = 0x82E624D4;
+        constexpr uint32_t kEngineFExecOffset = 60;
+        constexpr uint32_t kGameEngineExec = 0x825E3248;
+        const uint32_t engine = *g_memory.Translate<u32>(kEngineGlobal);
+        const uint32_t output = *g_memory.Translate<u32>(kLogGlobal);
+        if (!engine || !output)
+            return;
+        const std::string package = std::exchange(pendingSave, {});
+        const std::string command = "loadgame " + package + " DevId=1";
+        const uint32_t address = KernelAlloc(uint32_t((command.size() + 1) * sizeof(u16)));
+        if (!address)
+        {
+            LOGW("Startup save '{}': could not allocate the guest command", package);
+            return;
+        }
+        auto* text = g_memory.Translate<u16>(address);
+        for (size_t i = 0; i <= command.size(); ++i)
+            text[i] = uint8_t(command.c_str()[i]);
+
+        LOGI("Requesting startup save '{}'", package);
+        PPCContext call = ctx;
+        call.r1.u32 = (ctx.r1.u32 - 0x100) & ~15u;
+        *g_memory.Translate<u32>(call.r1.u32) = ctx.r1.u32;
+        call.r3.u64 = engine + kEngineFExecOffset;
+        call.r4.u64 = address;
+        call.r5.u64 = output;
+        g_memory.Call(kGameEngineExec, call);
+        KernelFree(address);
+        if (!call.r3.u32)
+            LOGW("The game did not handle the startup save '{}'", package);
+    }
 
     Options ParseOptions(int argc, char** argv)
     {
@@ -145,7 +251,9 @@ namespace
         for (int i = 1; i < argc; i++)
         {
             const std::string_view arg = argv[i];
-            if (arg.starts_with("--vulkan-driver="))
+            if (arg == "--flat-game-root")
+                options.flatGameRoot = true;
+            else if (arg.starts_with("--vulkan-driver="))
                 options.vulkanDriver = arg.substr(16);
             else if (arg.starts_with("--native-lib-dir="))
                 options.nativeLibDir = arg.substr(17);
@@ -155,9 +263,192 @@ namespace
         if (options.installRoot.empty())
         {
             if (const char* external = SDL_GetAndroidExternalStoragePath())
-                options.installRoot = fs::path(external) / "dao"; // the launcher's legacy root (instances pass theirs)
+                options.installRoot = fs::path(external) /
+                    (options.flatGameRoot ? "MassEffect1" : "dao");
         }
         return options;
+    }
+
+    constexpr std::string_view kLaunchWhitespace = " \t\f\v";
+
+    size_t LaunchTokenEnd(std::string_view text, size_t pos)
+    {
+        char quote = 0;
+        for (; pos < text.size(); ++pos)
+        {
+            const char c = text[pos];
+            if (quote)
+            {
+                if (c == quote)
+                    quote = 0;
+            }
+            else if (c == '\'' || c == '"')
+                quote = c;
+            else if (kLaunchWhitespace.find(c) != std::string_view::npos)
+                break;
+        }
+        return quote ? std::string_view::npos : pos;
+    }
+
+    void ConfigureStartupSave(std::string package, std::string_view guestArgs, const fs::path& userRoot)
+    {
+        if (package.size() >= 2 && (package.front() == '"' || package.front() == '\'') &&
+            package.front() == package.back())
+            package = package.substr(1, package.size() - 2);
+        if (package.size() > 42 || !me1::content::IsContentName(package) ||
+            package.find('=') != std::string::npos ||
+            std::any_of(package.begin(), package.end(), [](unsigned char c) { return c > 0x7E; }))
+        {
+            LOGW("Invalid -loadgame package name in commandline.txt");
+            return;
+        }
+        if (IsTitleUpdate() || (!guestArgs.empty() && guestArgs.front() != '-'))
+        {
+            LOGW("-loadgame requires the disc build's normal title startup");
+            return;
+        }
+        const fs::path folder = me1::content::ContentFolder(userRoot, me1::content::kTitleId,
+            me1::content::kContentSave) / package;
+        std::error_code error;
+        if (!me1::IsPlainFolder(folder) || !fs::is_regular_file(folder / "state.sav", error))
+        {
+            LOGW("Startup save '{}' is unavailable", package);
+            return;
+        }
+        pendingSave = std::move(package);
+    }
+
+    std::string ReadPortLaunchOptions(std::string_view launchArgs, const fs::path& userRoot)
+    {
+        std::string guestArgs;
+        std::string package;
+        std::optional<bool> developer;
+        bool loadRequested = false;
+        bool loadValid = true;
+        for (size_t pos = launchArgs.find_first_not_of(kLaunchWhitespace); pos != launchArgs.npos;
+            pos = launchArgs.find_first_not_of(kLaunchWhitespace, pos))
+        {
+            const size_t end = LaunchTokenEnd(launchArgs, pos);
+            const auto token = launchArgs.substr(pos, end - pos);
+            pos = end;
+            if (token == "-skipintro")
+            {
+                if (IsTitleUpdate())
+                    LOGW("-skipintro requires the supported disc build");
+                else
+                    skipIntroLogos = true;
+            }
+            else if (token == "-developer")
+            {
+                const size_t value = launchArgs.find_first_not_of(kLaunchWhitespace, pos);
+                if (value == launchArgs.npos || launchArgs[value] == '-')
+                {
+                    LOGW("-developer requires 0 or 1");
+                    continue;
+                }
+                pos = LaunchTokenEnd(launchArgs, value);
+                const auto setting = launchArgs.substr(value, pos - value);
+                if (setting == "0" || setting == "1")
+                    developer = setting == "1";
+                else
+                    LOGW("-developer requires 0 or 1");
+            }
+            else if (token == "-loadgame")
+            {
+                if (loadRequested)
+                {
+                    LOGW("Use -loadgame only once in commandline.txt");
+                    loadValid = false;
+                }
+                loadRequested = true;
+                const size_t value = launchArgs.find_first_not_of(kLaunchWhitespace, pos);
+                if (value == launchArgs.npos || launchArgs[value] == '-')
+                {
+                    LOGW("-loadgame requires a save package name");
+                    loadValid = false;
+                    continue;
+                }
+                pos = LaunchTokenEnd(launchArgs, value);
+                package = launchArgs.substr(value, pos - value);
+                if (pos == launchArgs.npos)
+                {
+                    LOGW("Unterminated -loadgame package name in commandline.txt");
+                    loadValid = false;
+                }
+            }
+            else
+            {
+                if (!guestArgs.empty())
+                    guestArgs += ' ';
+                guestArgs += token;
+            }
+        }
+        if (developer.has_value())
+        {
+            me1::log::SetDeveloperTracing(*developer);
+            if (*developer)
+                LOGI("Developer tracing enabled");
+        }
+        if (loadRequested && loadValid)
+            ConfigureStartupSave(std::move(package), guestArgs, userRoot);
+        return guestArgs;
+    }
+
+    std::string ReadGuestLaunchArgs(const fs::path& gameRoot)
+    {
+        const fs::path path = gameRoot / "commandline.txt";
+        if (FILE* file = fopen(path.c_str(), "wx"))
+        {
+            const bool wroteDefault = fputs("me1\n", file) != EOF;
+            if (fclose(file) != 0 || !wroteDefault)
+                LOGW("Could not write the default commandline.txt");
+            return {};
+        }
+        if (errno != EEXIST)
+        {
+            LOGW("Could not create commandline.txt: {}", strerror(errno));
+            return {};
+        }
+
+        // Bound the file read independently of the smaller guest command-line buffer.
+        FILE* file = fopen(path.c_str(), "rb");
+        if (!file)
+        {
+            LOGW("Could not open commandline.txt: {}", strerror(errno));
+            return {};
+        }
+        char buffer[4096];
+        const size_t bytesRead = fread(buffer, 1, sizeof(buffer), file);
+        const bool readError = ferror(file) != 0;
+        fclose(file);
+        if (readError || bytesRead == sizeof(buffer))
+        {
+            LOGW("Could not read commandline.txt or it exceeds 4095 bytes");
+            return {};
+        }
+        std::string text(buffer, bytesRead);
+        if (text.find('\0') != std::string::npos)
+        {
+            LOGW("commandline.txt contains a null byte");
+            return {};
+        }
+        if (text.starts_with("\xef\xbb\xbf"))
+            text.erase(0, 3);
+        for (char& c : text)
+            if (c == '\r' || c == '\n')
+                c = ' ';
+
+        const size_t start = text.find_first_not_of(kLaunchWhitespace);
+        if (start == std::string::npos)
+            return {};
+        // Consume the executable token, preserving the game's quoting in the remaining text.
+        const size_t end = LaunchTokenEnd(text, start);
+        if (end == std::string::npos)
+            LOGW("commandline.txt has an unterminated quote in its first token");
+        const size_t argsStart = text.find_first_not_of(kLaunchWhitespace, end);
+        if (argsStart == std::string::npos)
+            return {};
+        return text.substr(argsStart, text.find_last_not_of(kLaunchWhitespace) - argsStart + 1);
     }
 
     // The guest's main thread on a host thread with a 16 MB stack (SDL's thread has the
@@ -198,6 +489,10 @@ namespace
     }
 }
 
+GAME_HOOK_ONE(sub_82214F08, LoadAtStartup)
+GAME_HOOK_ONE(sub_829417A8, ProfileLoaded)
+GAME_HOOK_ONE(sub_82390530, ReadMovieConfig)
+
 int main(int argc, char* argv[])
 {
     // Turnip on the Adreno 8xx: its tiled (GMEM) rendering page-faults the GPU (seen with
@@ -218,7 +513,9 @@ int main(int argc, char* argv[])
             getenv("TU_DEBUG") ? getenv("TU_DEBUG") : "(unset)");
     }
     const Options options = ParseOptions(argc, argv);
-    const fs::path gameRoot = options.installRoot / "game";
+    // The launcher keeps its installRoot/game layout. The standalone APK opts into the
+    // extracted disc layout directly at /sdcard/MassEffect1 and still owns userdata below it.
+    const fs::path gameRoot = options.flatGameRoot ? options.installRoot : options.installRoot / "game";
     const fs::path userRoot = options.installRoot / "userdata";
     std::error_code ec;
     fs::create_directories(userRoot, ec);
@@ -226,11 +523,14 @@ int main(int argc, char* argv[])
     __android_log_print(ANDROID_LOG_INFO, "DAODroid", "install folder %s, log in userdata/me1.log",
         me1::Utf8(options.installRoot).c_str());
 
-    LOGI("Dragon Age: Origins recomp (Android app) - game {}, user data {}", me1::Utf8(gameRoot), me1::Utf8(userRoot));
+    LOGI("Mass Effect 1 recomp (Android app) - game {}, user data {}", me1::Utf8(gameRoot), me1::Utf8(userRoot));
     LOGI("Host: {} byte pages", sysconf(_SC_PAGESIZE));
     if (!fs::exists(gameRoot / "default.xex", ec))
     {
-        LOGE("default.xex not found under {}: put the game's files (ME1Recomp's install/game) there", me1::Utf8(gameRoot));
+        if (options.flatGameRoot)
+            LOGE("default.xex not found under {}: copy default.xex, Layer0 and Layer1 directly there", me1::Utf8(gameRoot));
+        else
+            LOGE("default.xex not found under {}: put the game's files (ME1Recomp's install/game) there", me1::Utf8(gameRoot));
         return 1;
     }
 
@@ -250,7 +550,7 @@ int main(int argc, char* argv[])
         LOGE("SDL_Init failed: {}", SDL_GetError());
         return 1;
     }
-    SDL_Window* sdlWindow = SDL_CreateWindow("Dragon Age: Origins", 1280, 720, SDL_WINDOW_VULKAN | SDL_WINDOW_FULLSCREEN);
+    SDL_Window* sdlWindow = SDL_CreateWindow("Mass Effect 1", 1280, 720, SDL_WINDOW_VULKAN | SDL_WINDOW_FULLSCREEN);
     if (!sdlWindow)
     {
         LOGE("SDL_CreateWindow failed: {}", SDL_GetError());
@@ -296,18 +596,22 @@ int main(int argc, char* argv[])
         VfsMountDevice("\\Device\\Update", UpdateRoot(gameRoot));
         VfsCreateSymlink("update:", "\\Device\\Update");
     }
-    if (!LoadXex(gameRoot / "default.xex", IsTitleUpdate() ? UpdateRoot(gameRoot) / "default.xexp" : fs::path()))
+    const std::string launchArgs = options.flatGameRoot ?
+        ReadPortLaunchOptions(ReadGuestLaunchArgs(gameRoot), userRoot) : std::string{};
+    if (!LoadXex(gameRoot / "default.xex", IsTitleUpdate() ? UpdateRoot(gameRoot) / "default.xexp" : fs::path(),
+            launchArgs))
         return 1;
     StartTimeStampThread();
     // (SoD) The XMA hardware registers SoD's XDK drives (PHASE3_LOG.md, blocker 4), as main.cpp.
     me1::apu::InitializeXmaHardware();
 
     me1::LoadSettings(userRoot);
+    if (options.flatGameRoot)
+        cvars::dao_gpu_renderer = "native";
     VfsMountRussianText(gameRoot);
     me1::gpu::LoadXeniaLiveSettings();
     // The Options menu's Graphics tab is patched into the menu (and the menu movies made).
     me1::ui::InitializeGraphicsMenu();
-    me1::ui::InitializePhotoMode();
     if (const char* audio = getenv("ME1_AUDIO"); !audio || strcmp(audio, "null") != 0)
         me1::apu::InitializeAudioOutput();
     me1::input::Initialize();

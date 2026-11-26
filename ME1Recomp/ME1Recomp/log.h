@@ -9,7 +9,9 @@ namespace me1::log
 
     void Init(const std::filesystem::path& path);
     void Write(Level level, std::string_view message);
+    void SetDeveloperTracing(bool enabled);
     bool TraceEnabled();
+    bool FullTraceEnabled();
 }
 
 #define LOGT(...) do { if (::me1::log::TraceEnabled()) ::me1::log::Write(::me1::log::Level::Trace, fmt::format(__VA_ARGS__)); } while (0)

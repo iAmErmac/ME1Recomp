@@ -1,0 +1,111 @@
+apply plugin: 'com.android.application'
+
+import java.util.Locale
+
+def sdlJavaDir = file("${rootProject.projectDir}/../../ME1Recomp/thirdparty/SDL/android-project/app/src/main/java")
+def prebuiltJniDir = file(project.findProperty('me1.prebuiltJniDir') ?: "${rootProject.projectDir}/../../build/android/prebuilt/jniLibs")
+def arm64JniDir = file("${prebuiltJniDir}/arm64-v8a")
+def shaderLibraryPath = project.findProperty('me1.shaderLibrary')?.toString()
+def shaderAssetDir = file("${layout.buildDirectory.get().asFile}/generated/me1ShaderAssets")
+def shaderAssetFile = file("${shaderAssetDir}/nfsmw_shaders.nfsp")
+
+def prepareShaderAsset = tasks.register('prepareShaderAsset') {
+    inputs.property('shaderLibrary', shaderLibraryPath ?: '')
+    if (shaderLibraryPath) {
+        inputs.file(file(shaderLibraryPath))
+    }
+    outputs.file(shaderAssetFile)
+    doLast {
+        if (!shaderLibraryPath) {
+            if (shaderAssetFile.exists() && !shaderAssetFile.delete()) {
+                throw new GradleException("Cannot remove stale generated shader asset: ${shaderAssetFile}")
+            }
+            return
+        }
+
+        def source = file(shaderLibraryPath)
+        if (!source.isFile()) {
+            throw new GradleException("Shader library must be one existing NFSP file: ${source}")
+        }
+        if (!source.name.toLowerCase(Locale.ROOT).endsWith('.nfsp')) {
+            throw new GradleException("Shader library must have the .nfsp extension: ${source}")
+        }
+
+        shaderAssetDir.mkdirs()
+        // Copy this one file only. The APK asset always has the canonical runtime name.
+        project.copy {
+            from source
+            into shaderAssetDir
+            rename { 'nfsmw_shaders.nfsp' }
+        }
+        if (!shaderAssetFile.isFile()) {
+            throw new GradleException("Failed to generate canonical shader asset: ${shaderAssetFile}")
+        }
+        logger.lifecycle("Bundling one private shader asset: ${source} -> assets/nfsmw_shaders.nfsp")
+    }
+}
+
+def verifyPrebuiltJni = tasks.register('verifyPrebuiltJni') {
+    doLast {
+        if (!arm64JniDir.isDirectory()) {
+            throw new GradleException("Missing prebuilt JNI directory: ${arm64JniDir}. Set -Pme1.prebuiltJniDir=<jniLibs root>.")
+        }
+        def required = ['libSDL3.so', 'libgame.so']
+        def missing = required.findAll { name -> !new File(arm64JniDir, name).isFile() }
+        if (!missing.isEmpty()) {
+            throw new GradleException("Missing required arm64-v8a libraries in ${arm64JniDir}: ${missing.join(', ')}")
+        }
+        def sharedObjects = fileTree(arm64JniDir) { include '*.so' }.files
+        logger.lifecycle("Packaging ${sharedObjects.size()} prebuilt arm64-v8a JNI libraries from ${arm64JniDir}")
+    }
+}
+
+android {
+    namespace 'com.ermac.me1'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.ermac.me1'
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName '0.1'
+
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+    }
+
+    sourceSets {
+        main {
+            // SDL's Java side stays pinned to the primary SDL3 submodule.
+            java.srcDirs = ['src/main/java', sdlJavaDir]
+            // This directory includes libSDL3.so, libgame.so and any DT_NEEDED JNI deps.
+            jniLibs.srcDirs = [prebuiltJniDir]
+            // Optional: -Pme1.shaderLibrary=<one .nfsp file> adds only this canonical asset.
+            assets.srcDirs = [shaderAssetDir]
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name ==~ /merge(Debug|Release)JniLibFolders/) {
+        dependsOn verifyPrebuiltJni
+    }
+    if (name ==~ /merge(Debug|Release)Assets/) {
+        dependsOn prepareShaderAsset
+    }
+}
+
+apply from: 'touch-controls.gradle'

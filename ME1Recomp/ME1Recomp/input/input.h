@@ -47,6 +47,7 @@ namespace me1::input
     // deflection of each axis wins.
     void SetVirtualPad(uint16_t buttons, float leftX, float leftY, float rightX, float rightY, float leftTrigger,
         float rightTrigger);
+    void SetStartupStart(bool pressed);
 #endif
 
     // False when no controller is connected for `user`.

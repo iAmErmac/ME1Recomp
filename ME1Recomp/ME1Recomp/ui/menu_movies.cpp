@@ -5,14 +5,12 @@
 // of the override path, above the disc and the mods. The engine reads loose
 // files in packages/core/override before its archives.
 //   optionsmenu.gfx (the Options menu): the Graphics tab, graphics_tab.as
-//   mainmenu.gfx (the START menu): the Photo Mode and Cheats rows, pause_menu.as
 #include "stdafx.h"
 #include "ui/erf.h"
 #include "files.h"
 #include "text.h"
 #include "ui/menu_movies.h"
 #include "ui/graphics_tab_as.h"
-#include "ui/pause_menu_as.h"
 #include "kernel/vfs.h"
 
 namespace fs = std::filesystem;
@@ -41,17 +39,13 @@ namespace me1::ui
             std::span<const uint8_t> script; // a DoAction body (as2c's output)
             // Text only a patched movie holds (a mod's copy of our output is refused).
             std::string_view marker;
-            std::optional<SpriteExport> sprite;
+            SpriteExport sprite;
         };
 
         // The Graphics tab attaches the section header sprite (a bar with
-        // LabelGameplay_mc: DefineSprite 387 of the disc's optionsmenu.gfx). The
-        // START menu's marker is the message its row sends (pause_menu.as, handled
-        // in graphics_menu.cpp).
+        // LabelGameplay_mc: DefineSprite 387 of the disc's optionsmenu.gfx).
         constexpr MoviePatch kOptionsMenu{ "optionsmenu.gfx", "Options menu", "Graphics tab", kGraphicsTabScript,
             "ME1Recomp_SectionHeader", SpriteExport{ 387, "LabelGameplay_mc", "ME1Recomp_SectionHeader" } };
-        constexpr MoviePatch kPauseMenu{ "mainmenu.gfx", "START menu", "Photo Mode and Cheats rows", kPauseMenuScript,
-            "ME1Recomp.PhotoMode", std::nullopt };
 
         std::string OverridePath(std::string_view movie)
         {
@@ -194,9 +188,9 @@ namespace me1::ui
                     return std::nullopt;
                 }
                 const auto body = movie.subspan(at + tag->headerSize, tag->bodySize);
-                if (patch.sprite && tag->code == kTagDefineSprite && body.size() >= 2 &&
-                    Read16(body, 0) == patch.sprite->sprite)
-                    spriteFound = Contains(body, patch.sprite->label);
+                if (tag->code == kTagDefineSprite && body.size() >= 2 &&
+                    Read16(body, 0) == patch.sprite.sprite)
+                    spriteFound = Contains(body, patch.sprite.label);
                 at += tag->headerSize + tag->bodySize;
                 if (tag->code == kTagDoAction)
                     insertAt = at;
@@ -213,14 +207,14 @@ namespace me1::ui
             {
                 std::vector<uint8_t> exports;
                 Append16(exports, 1);
-                Append16(exports, patch.sprite->sprite);
-                exports.insert(exports.end(), patch.sprite->name.begin(), patch.sprite->name.end());
+                Append16(exports, patch.sprite.sprite);
+                exports.insert(exports.end(), patch.sprite.name.begin(), patch.sprite.name.end());
                 exports.push_back(0);
                 AppendTag(out, kTagExportAssets, exports);
             }
-            else if (patch.sprite)
+            else
             {
-                LOGW("{}: no sprite {} to export as {}", patch.menu, patch.sprite->sprite, patch.sprite->name);
+                LOGW("{}: no sprite {} to export as {}", patch.menu, patch.sprite.sprite, patch.sprite.name);
             }
             AppendTag(out, kTagDoAction, patch.script);
             out.insert(out.end(), movie.begin() + *insertAt, movie.end());
@@ -281,10 +275,5 @@ namespace me1::ui
     bool InstallOptionsMovie()
     {
         return InstallMovie(kOptionsMenu);
-    }
-
-    bool InstallPauseMenuMovie()
-    {
-        return InstallMovie(kPauseMenu);
     }
 }

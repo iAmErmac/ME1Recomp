@@ -1,7 +1,6 @@
 #include "stdafx.h"
 #include "launcher/launcher_internal.h"
 
-#include "patches/patches.h"
 #include "program.h"
 #include "text.h"
 #include "version.h"
@@ -87,12 +86,6 @@ namespace me1::launcher
             if (changed)
                 *value = kFovSteps[step];
             return changed;
-        }
-
-        bool PatchOn(const Settings& settings, const patches::Patch& patch)
-        {
-            const auto it = settings.patches.find(patch.id);
-            return it != settings.patches.end() ? it->second : patch.defaultEnabled;
         }
 
         void GraphicsTab(State& st)
@@ -226,24 +219,6 @@ namespace me1::launcher
                      "more GPU memory traffic (no frame rate change measured). Takes effect on restart.");
         }
 
-        void PatchesTab(State& st)
-        {
-            Section("Patches");
-            HelpText("Built-in changes to the game's behaviour.");
-            ImGui::Spacing();
-            for (const auto& patch : patches::All())
-            {
-                bool on = PatchOn(st.settings, patch);
-                const std::string label(patch.name);
-                if (ImGui::Checkbox(label.c_str(), &on))
-                    st.settings.patches[std::string(patch.id)] = on;
-                ImGui::Indent();
-                HelpText(std::string(patch.description).c_str());
-                ImGui::Unindent();
-                ImGui::Spacing();
-            }
-        }
-
         void AdvancedTab(State& st)
         {
             Section("Language");
@@ -371,7 +346,6 @@ namespace me1::launcher
         constexpr Tab kTabs[] = {
             { "Graphics", GraphicsTab, RestoreGraphics },
             { "Display", DisplayTab, RestoreDisplay },
-            { "Patches", PatchesTab, nullptr },
             { "Advanced", AdvancedTab, nullptr },
         };
         static_assert(std::size(kTabs) == kConfigureTabs);

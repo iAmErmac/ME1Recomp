@@ -7,7 +7,8 @@ namespace me1::log
 {
     static std::mutex s_mutex;
     static FILE* s_file;
-    static std::atomic<bool> s_trace = getenv("ME1_TRACE") != nullptr;
+    static std::atomic<bool> s_fullTrace = getenv("ME1_TRACE") != nullptr;
+    static std::atomic<bool> s_developerTrace{false};
     static const auto s_start = std::chrono::steady_clock::now();
 
     void Init(const std::filesystem::path& path)
@@ -20,14 +21,24 @@ namespace me1::log
             const int seconds = std::max(1, atoi(after));
             std::thread([seconds] {
                 std::this_thread::sleep_for(std::chrono::seconds(seconds));
-                s_trace.store(true, std::memory_order_relaxed);
+                s_fullTrace.store(true, std::memory_order_relaxed);
             }).detach();
         }
     }
 
+    void SetDeveloperTracing(bool enabled)
+    {
+        s_developerTrace.store(enabled, std::memory_order_relaxed);
+    }
+
     bool TraceEnabled()
     {
-        return s_trace.load(std::memory_order_relaxed);
+        return s_developerTrace.load(std::memory_order_relaxed) || FullTraceEnabled();
+    }
+
+    bool FullTraceEnabled()
+    {
+        return s_fullTrace.load(std::memory_order_relaxed);
     }
 
     void Write(Level level, std::string_view message)

@@ -327,6 +327,7 @@ namespace me1::input
         };
         std::mutex s_virtualMutex;
         VirtualPadState s_virtual;
+        std::atomic<bool> s_startupStart{false};
 
         // The larger deflection of a physical and the on-screen axis.
         int16_t MergeAxis(int16_t physical, int16_t virtualAxis)
@@ -401,7 +402,8 @@ namespace me1::input
                         std::lock_guard lock(s_virtualMutex);
                         virtualPad = s_virtual;
                     }
-                    MergeDigital(state, virtualPad.buttons);
+                    MergeDigital(state, virtualPad.buttons |
+                        (s_startupStart.load(std::memory_order_relaxed) ? kButtonStart : 0));
                     state.thumbLX = MergeAxis(state.thumbLX, virtualPad.thumbLX);
                     state.thumbLY = MergeAxis(state.thumbLY, virtualPad.thumbLY);
                     state.thumbRX = MergeAxis(state.thumbRX, virtualPad.thumbRX);
@@ -442,6 +444,11 @@ namespace me1::input
     }
 
 #ifdef __ANDROID__
+    void SetStartupStart(bool pressed)
+    {
+        s_startupStart.store(pressed, std::memory_order_relaxed);
+    }
+
     void SetVirtualPad(uint16_t buttons, float leftX, float leftY, float rightX, float rightY, float leftTrigger,
         float rightTrigger)
     {

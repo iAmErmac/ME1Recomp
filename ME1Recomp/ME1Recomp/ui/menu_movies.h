@@ -7,8 +7,4 @@ namespace me1::ui
 {
     // optionsmenu.gfx with the Graphics tab (graphics_tab.as).
     bool InstallOptionsMovie();
-
-    // mainmenu.gfx (the START menu) with Photo Mode and Cheats rows below
-    // Achievements (pause_menu.as).
-    bool InstallPauseMenuMovie();
 }

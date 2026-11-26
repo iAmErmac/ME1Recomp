@@ -6,16 +6,7 @@
 
 namespace me1::ui
 {
-    void InitializePhotoMode()
-    {
-    }
-
     void TogglePhotoMode()
     {
-    }
-
-    uint16_t PhotoModeFilterButtons(uint16_t buttons)
-    {
-        return buttons;
     }
 }

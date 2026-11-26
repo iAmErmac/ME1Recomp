@@ -16,7 +16,6 @@
 #include "input/input.h"
 #include "ui/keyboard.h"
 #include "ui/notice.h"
-#include "ui/photo_mode.h"
 #include "ui/cheats.h"
 
 namespace me1::imp
@@ -581,11 +580,10 @@ namespace me1::imp
         else if (state)
         {
             state->packetNumber = host.packetNumber;
-            // (Photo mode's buttons are its own, and the cheats menu's all of the
-            // controller: the first player's.)
+            // The cheats overlay owns the first player's controller while open.
             const bool first = user == 0 || user == 0xFF;
             state->gamepad.buttons = first
-                ? me1::ui::CheatsFilterButtons(me1::ui::PhotoModeFilterButtons(host.buttons))
+                ? me1::ui::CheatsFilterButtons(host.buttons)
                 : host.buttons;
             if (first && me1::ui::CheatsOpen())
             {

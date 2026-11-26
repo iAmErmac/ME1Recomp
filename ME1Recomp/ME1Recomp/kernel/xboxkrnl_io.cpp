@@ -8,7 +8,6 @@
 #include "host_file.h"
 #include "thread.h"
 #include "vfs.h"
-#include "patches/patches.h"
 
 namespace me1::imp
 {
@@ -123,12 +122,6 @@ namespace me1::imp
             SetIosb(iosb, X_STATUS_INVALID_PARAMETER, 0);
             return X_STATUS_INVALID_PARAMETER;
         }
-        if (me1::patches::IsHiddenFile(*guestPath))
-        {
-            SetIosb(iosb, X_STATUS_OBJECT_NAME_NOT_FOUND, Action::DoesNotExist);
-            return X_STATUS_OBJECT_NAME_NOT_FOUND;
-        }
-
         auto hostPath = VfsResolve(*guestPath);
         if (!hostPath)
         {
@@ -423,7 +416,7 @@ namespace me1::imp
             return X_STATUS_INVALID_PARAMETER;
         auto hostPath = VfsResolve(*guestPath);
         HostInfo host;
-        if (!hostPath || me1::patches::IsHiddenFile(*guestPath) || !QueryHost(*hostPath, host))
+        if (!hostPath || !QueryHost(*hostPath, host))
         {
             LOGT("NtQueryFullAttributesFile '{}' -> not found", *guestPath);
             return X_STATUS_OBJECT_NAME_NOT_FOUND;
@@ -757,8 +750,6 @@ namespace me1::imp
                     if (!guestName)
                         continue;
                     std::string name = std::move(*guestName);
-                    if (me1::patches::IsHiddenFile(name))
-                        continue;
                     std::transform(name.begin(), name.end(), name.begin(), [](char c) { return char(tolower(uint8_t(c))); });
                     if (seen.insert(std::move(name)).second)
                         file->entries.push_back(entry);
