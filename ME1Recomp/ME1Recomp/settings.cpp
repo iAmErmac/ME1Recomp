@@ -255,6 +255,7 @@ namespace me1
         s.hdrHighQuality = video["hdr_quality"].value_or(std::string()) == HdrQualityName(true);
         s.windowWidth = video["window_width"].value_or(s.windowWidth);
         s.windowHeight = video["window_height"].value_or(s.windowHeight);
+        s.audioLowLatency = table["audio"]["low_latency"].value_or(s.audioLowLatency);
 
         if (const auto* patches = table["patches"].as_table())
         {
@@ -370,6 +371,12 @@ fullscreen = {}
 window_width = {}
 window_height = {}
 
+[audio]
+# Android: AAudio's low-latency stream (true) instead of the shared one (false, the default).
+# Try it if the sound is noisy on a phone; the shared stream goes through the phone's own
+# audio processing.
+low_latency = {}
+
 # Code patches (true = on). Unlisted patches use their default.
 [patches]
 )",
@@ -381,7 +388,7 @@ window_height = {}
             s.vsync, LowLatencyName(s.lowLatency), s.frameRate,
             s.hdr, s.hdrPaperWhite, s.hdrPeak, HdrQualityName(s.hdrHighQuality), s.anisotropicFiltering, s.shadows, s.postProcessing,
             MotionBlurName(s.motionBlur), s.fov, s.conversationFov, s.fullscreen,
-            s.windowWidth, s.windowHeight);
+            s.windowWidth, s.windowHeight, s.audioLowLatency);
         for (const auto& [id, enabled] : s.patches)
         {
             // Quoted unless a bare TOML key (one quoted by hand may hold anything).
