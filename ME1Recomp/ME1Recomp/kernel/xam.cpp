@@ -1158,6 +1158,82 @@ namespace me1::imp
         return Finish(overlapped, X_ERROR_SUCCESS);
     }
 
+    // (ME1) Deleting a save from the game's own menu. A save isn't erased: it becomes its
+    // backup in save_backups (as an overwritten one does, KeepBackup), so a save deleted by
+    // mistake can still be put back by hand. DLC packages aren't the game's to delete.
+    uint32_t XamContentDelete(uint32_t user, XCONTENT_DATA* data, uint32_t overlapped)
+    {
+        if (!data)
+            return Finish(overlapped, X_ERROR_INVALID_PARAMETER);
+        const std::string fileName = ContentFileName(*data);
+        const uint32_t contentType = data->contentType;
+        // One folder in the content's folder, never the folder itself or anything outside it.
+        if (!content::IsContentName(fileName))
+        {
+            LOGW("XamContentDelete: refused the content name '{}'", fileName);
+            return Finish(overlapped, X_ERROR_INVALID_PARAMETER);
+        }
+        if (data->deviceId && data->deviceId != kHddDeviceId)
+            return Finish(overlapped, X_ERROR_DEVICE_NOT_CONNECTED);
+        if (contentType == content::kContentMarketplace)
+        {
+            LOGW("XamContentDelete: refused to delete the DLC package '{}'", fileName);
+            return Finish(overlapped, X_ERROR_ACCESS_DENIED);
+        }
+
+        const fs::path path = ContentPath(contentType, fileName);
+        const fs::path nameFile = path.parent_path() / FromUtf8(fileName + ".name");
+        uint32_t result = X_ERROR_SUCCESS;
+        {
+            std::lock_guard lock(s_contentMutex);
+            std::error_code ec;
+            const bool open = std::any_of(s_savesWriting.begin(), s_savesWriting.end(),
+                [&](const auto& writing) { return writing.second == fileName; });
+            if (!fs::exists(path, ec))
+                result = X_ERROR_FILE_NOT_FOUND;
+            else if (open)
+            {
+                // (Still being written: the game closes a save before it lists them again.)
+                LOGW("XamContentDelete: '{}' is being written; not deleted", fileName);
+                result = X_ERROR_ACCESS_DENIED;
+            }
+            else if (contentType == content::kContentSave)
+            {
+                const fs::path backups = SaveBackups();
+                fs::create_directories(backups, ec);
+                fs::remove_all(backups / fileName, ec);
+                if (!ec)
+                    fs::rename(path, backups / fileName, ec);
+                if (ec)
+                {
+                    LOGW("XamContentDelete: can't move '{}' to save_backups ({}); not deleted", fileName,
+                        ec.message());
+                    result = X_ERROR_ACCESS_DENIED;
+                }
+                else
+                {
+                    fs::remove(backups / FromUtf8(fileName + ".name"), ec);
+                    fs::rename(nameFile, backups / FromUtf8(fileName + ".name"), ec);
+                    if (ec)
+                        fs::remove(nameFile, ec);
+                }
+            }
+            else
+            {
+                fs::remove_all(path, ec);
+                if (ec)
+                {
+                    LOGW("XamContentDelete: can't delete '{}' ({})", fileName, ec.message());
+                    result = X_ERROR_ACCESS_DENIED;
+                }
+                else
+                    fs::remove(nameFile, ec);
+            }
+        }
+        LOGI("XamContentDelete({}, type {:08X}, '{}') -> {}", user, contentType, fileName, result);
+        return Finish(overlapped, result);
+    }
+
     uint32_t XamContentCreateEnumerator(uint32_t user, uint32_t deviceId, uint32_t contentType, uint32_t flags,
         uint32_t itemsPerEnumerate, u32* bufferSize, u32* handleOut)
     {
@@ -1492,6 +1568,7 @@ ME1_IMPORT_AS(XamGetPrivateEnumStructureFromHandle, me1::imp::XamGetPrivateEnumS
 ME1_IMPORT_AS(XamUserCreateAchievementEnumerator, me1::imp::XamUserCreateAchievementEnumerator)
 ME1_IMPORT_AS(XamContentCreateEx, me1::imp::XamContentCreateEx)
 ME1_IMPORT_AS(XamContentClose, me1::imp::XamContentClose)
+ME1_IMPORT_AS(XamContentDelete, me1::imp::XamContentDelete)
 ME1_IMPORT_AS(XamContentCreateEnumerator, me1::imp::XamContentCreateEnumerator)
 ME1_IMPORT_AS(XamContentGetCreator, me1::imp::XamContentGetCreator)
 ME1_IMPORT_AS(XamContentGetDeviceState, me1::imp::XamContentGetDeviceState)
