@@ -7,6 +7,7 @@
 #include "stdafx.h"
 
 #include "native_host.h"
+#include "pipeline_seed.h"
 
 #include <atomic>
 #include <fstream>
@@ -181,6 +182,7 @@ namespace me1::gpu::native
         rex::host::SetServices(MakeServices());
         ApplyRendererSettings(userRoot);
         rex::filesystem::SetNativeRendererDataFolder(userRoot);
+        SeedPipelineList(userRoot);
         s_system = nfsmw::nativo::CrearSistemaGrafico();
         s_dispatcher = std::make_unique<rex::runtime::FunctionDispatcher>(memory);
         if (!s_system || XFAILED(s_system->Setup(s_dispatcher.get(), &s_kernelState, appContext, true)))
