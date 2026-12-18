@@ -315,9 +315,9 @@ namespace me1::imp
     }
 }
 
-// One step of D3D's wait for a GPU fence (BlockOnFence, sub_82CD7810, e.g. in
-// Present for a frame to be done): a few cycles of delay and the GPU hang
-// check; returns nonzero to keep waiting. The render thread spent half its time
+// One step of D3D's wait for a GPU fence (BlockOnFence, e.g. in Present for a
+// frame to be done): a few cycles of delay and the GPU hang check; returns
+// nonzero to keep waiting. The render thread spent half its time
 // spinning in it, keeping a core busy (and on handhelds taking power from the
 // GPU): between the checks it now sleeps briefly.
 static void FenceWaitStepHook(PPCContext& ctx, uint8_t* base, PPCFunc* original)
@@ -326,8 +326,12 @@ static void FenceWaitStepHook(PPCContext& ctx, uint8_t* base, PPCFunc* original)
     if (ctx.r3.u32)
         me1::kernel::ShortSleep(me1::kernel::kSpinSleepMicroseconds);
 }
-// (SoD) The same D3D function in SoD's XDK, instruction for instruction (DAO's was sub_82CC4338).
-// (ME1) State of Decay address, off until ME1's is found: GAME_HOOK_ONE(sub_8375C450, FenceWaitStepHook)
+// ME1's copy is from an older XDK (the delay counter lives on the stack, no
+// thread priority hints) but does the same: 4x8 db16cyc, the ring read pointer
+// against the fence, the 5000-tick hang limit, 1 to keep waiting. Its callers
+// loop on it (sub_8222B6E0, sub_8222BCF8, sub_8222C558, sub_82233DF0,
+// sub_82237DC0). SoD's is sub_8375C450, DAO's sub_82CC4338.
+GAME_HOOK_ONE(sub_8222F888, FenceWaitStepHook)
 
 // D3D's swap interrupt handler (runs when the GPU reaches a swap). Its argument
 // packs the front buffer address (high bits), the presentation interval (bits
