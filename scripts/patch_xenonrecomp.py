@@ -4,8 +4,9 @@ script builds the launcher's libxenonrecomp.so, so SoD's code is recompiled exac
 phone). It includes the Mass Effect VMX and guest memory barrier fixes, the timebase hook in
 ppc_context.h, the Xenon disassembler dialect and absolute config paths.
 
-The script comes from XDROID360_ROOT/recomp when that checkout has the commit, else from
-GitHub; either way its sha256 must match. Idempotent: patch_recompiler.py keeps each file's
+Use the local XDroid360 recomp submodule when it contains the exact patch, including in a
+shallow checkout. The GitHub fallback uses the original commit and the same SHA-256 check.
+Idempotent: patch_recompiler.py keeps each file's
 pristine original next to it (.orig) and re-patches from that.
 
 usage: python scripts/patch_xenonrecomp.py [<XenonRecomp checkout>]   (default: ./XenonRecomp)
@@ -28,12 +29,15 @@ XENONRECOMP_COMMIT = "ddd128bcca99fe8bfbb99bea583c972351fa6ace"
 
 
 def fetch():
-    """The pinned script's bytes: from a local DAORecomp checkout if it has the commit."""
-    recomp = Path(os.environ.get("XDROID360_ROOT", ROOT.parent.parent / "DAO")) / "recomp"
+    """Reuse the pinned patch even in a shallow checkout of a newer renderer."""
+    local = ROOT / "build" / "deps" / "XDroid360"
+    default = local if (local / "recomp").is_dir() else ROOT.parent.parent / "DAO"
+    recomp = Path(os.environ.get("XDROID360_ROOT", default)) / "recomp"
     if (recomp / ".git").exists():
-        r = subprocess.run(["git", "-C", str(recomp), "show", f"{COMMIT}:{SCRIPT}"], capture_output=True)
-        if r.returncode == 0:
-            return r.stdout
+        for revision in (COMMIT, "HEAD"):
+            r = subprocess.run(["git", "-C", str(recomp), "show", f"{revision}:{SCRIPT}"], capture_output=True)
+            if r.returncode == 0 and hashlib.sha256(r.stdout).hexdigest() == SHA256:
+                return r.stdout
     url = f"https://raw.githubusercontent.com/{REPO}/{COMMIT}/{SCRIPT}"
     with urllib.request.urlopen(url, timeout=60) as response:
         return response.read()

@@ -3,23 +3,31 @@ def xdroidRoot = file(project.findProperty('me1.xdroid360Root')
 def upstreamJava = new File(xdroidRoot, 'android/app/src/main/java')
 def padPackage = 'com/udarmolota/xdroid360'
 def upstreamLicense = new File(xdroidRoot, 'LICENSE')
+def upstreamEtcpakLicense = new File(xdroidRoot, 'native-renderer/third_party/etcpak/LICENSE.txt')
 def generatedPad = layout.buildDirectory.dir('generated/xdroid360Touch')
 
 def stageTouchControls = tasks.register('stageTouchControls', Sync) {
     from(upstreamJava) {
-        include "${padPackage}/VirtualPad.java", "${padPackage}/VirtualPadView.java"
+        include "${padPackage}/VirtualPad.java", "${padPackage}/VirtualPadView.java", "${padPackage}/GyroAim.java"
         into 'java'
     }
     from(upstreamLicense) {
         into 'assets/notices'
         rename { 'XDroid360-touch.txt' }
     }
+    from(upstreamEtcpakLicense) {
+        into 'assets/notices'
+        rename { 'etcpak-BSD-3-Clause.txt' }
+    }
     into generatedPad
     doFirst {
-        ['VirtualPad.java', 'VirtualPadView.java'].each { name ->
+        ['VirtualPad.java', 'VirtualPadView.java', 'GyroAim.java'].each { name ->
             if (!new File(upstreamJava, "${padPackage}/${name}").isFile()) {
                 throw new GradleException("Missing XDroid360 touch sources in ${xdroidRoot}. Set -Pme1.xdroid360Root.")
             }
+        }
+        if (!upstreamEtcpakLicense.isFile()) {
+            throw new GradleException("Missing etcpak license in ${xdroidRoot}. Set -Pme1.xdroid360Root.")
         }
     }
 }
