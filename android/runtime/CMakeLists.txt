@@ -60,6 +60,34 @@ set(ME1_SHARED_XENIA_VULKAN "${XDROID360_ROOT}/xenia-vulkan" CACHE PATH "DAO's x
 get_filename_component(ME1_SHARED_XENIA ${ME1_SHARED_XENIA_VULKAN}/../recomp/xenia ABSOLUTE)
 add_subdirectory(${ME1_SHARED_XENIA_VULKAN} ${CMAKE_BINARY_DIR}/xenia-vulkan)
 
+# The pinned presenter checks the cached format but never records it, so every
+# unrotated frame destroys and recompiles its final pipeline. Keep XDroid360
+# read-only. Remove this overlay once the pinned presenter records the format.
+function(me1_cache_presenter_format)
+    set(source "${ME1_SHARED_XENIA_VULKAN}/src/xenia/ui/vulkan/vulkan_presenter.cc")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
+    file(READ "${source}" presenter)
+    if(presenter MATCHES "swapchain_effect_pipeline[.]swapchain_format[ \t\n]*=[^=]")
+        return()
+    endif()
+    set(anchor "swapchain_effect, paint_context_.swapchain_render_pass);")
+    string(FIND "${presenter}" "${anchor}" index)
+    get_target_property(sources xenia-ui-vulkan SOURCES)
+    if(index EQUAL -1 OR NOT source IN_LIST sources)
+        message(FATAL_ERROR "Unexpected XDroid360 Vulkan presenter. Review the swapchain format fix.")
+    endif()
+    string(REPLACE "${anchor}" "${anchor}
+          if (swapchain_effect_pipeline.swapchain_pipeline != VK_NULL_HANDLE) {
+            swapchain_effect_pipeline.swapchain_format =
+                paint_context_.swapchain_render_pass_format;
+          }" presenter "${presenter}")
+    set(overlay "${CMAKE_CURRENT_BINARY_DIR}/vulkan_presenter.cc")
+    file(CONFIGURE OUTPUT "${overlay}" CONTENT "${presenter}" @ONLY)
+    list(REMOVE_ITEM sources "${source}")
+    set_property(TARGET xenia-ui-vulkan PROPERTY SOURCES ${sources} "${overlay}")
+endfunction()
+me1_cache_presenter_format()
+
 # ---------------------------------------------------------------- the native renderer
 
 # (SoD) XDroid360's EDRAM-free renderer from nfsmw-android (native-renderer/NOTICE.md), next to

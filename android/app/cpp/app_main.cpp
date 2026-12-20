@@ -146,6 +146,7 @@ namespace
     };
 
     std::string pendingSave;
+    bool disableCharacterShadows = false;
     bool skipIntroLogos = false;
     std::optional<int> launchFrameRate;
 
@@ -180,10 +181,52 @@ namespace
         }
     }
 
+    // The disc's FExec interface accepts guest UTF-16 text. Only issue fixed
+    // port commands and validated save names after the engine tick returns.
+    bool RunStartupCommand(PPCContext& ctx, uint32_t engine, uint32_t output, std::string_view command)
+    {
+        constexpr uint32_t kEngineFExecOffset = 60;
+        constexpr uint32_t kGameEngineExec = 0x825E3248;
+        const uint32_t address = KernelAlloc(uint32_t((command.size() + 1) * sizeof(u16)));
+        if (!address)
+        {
+            LOGW("Could not allocate a guest startup command");
+            return false;
+        }
+        auto* text = g_memory.Translate<u16>(address);
+        for (size_t i = 0; i < command.size(); ++i)
+            text[i] = uint8_t(command[i]);
+        text[command.size()] = 0;
+
+        PPCContext call = ctx;
+        call.r1.u32 = (ctx.r1.u32 - 0x100) & ~15u;
+        *g_memory.Translate<u32>(call.r1.u32) = ctx.r1.u32;
+        call.r3.u64 = engine + kEngineFExecOffset;
+        call.r4.u64 = address;
+        call.r5.u64 = output;
+        g_memory.Call(kGameEngineExec, call);
+        KernelFree(address);
+        return call.r3.u32 != 0;
+    }
+
     void LoadAtStartup(PPCContext& ctx, uint8_t* base, PPCFunc* original)
     {
         me1::app::RunProfiledTick(ctx, base, original);
         me1::app::ReportStartupPackageDecode();
+        if (pendingSave.empty() && !disableCharacterShadows)
+            return;
+        constexpr uint32_t kEngineGlobal = 0x82EAEA3C;
+        constexpr uint32_t kLogGlobal = 0x82E624D4;
+        const uint32_t engine = *g_memory.Translate<u32>(kEngineGlobal);
+        const uint32_t output = *g_memory.Translate<u32>(kLogGlobal);
+        if (disableCharacterShadows && engine && output)
+        {
+            disableCharacterShadows = false;
+            if (!RunStartupCommand(ctx, engine, output, "set DynamicLightEnvironmentComponent bCastShadows False"))
+                LOGW("The game did not handle -no-character-shadows");
+            else
+                LOGI("Character shadow override accepted");
+        }
         if (pendingSave.empty())
             return;
         if (!profileReady)
@@ -213,38 +256,11 @@ namespace
             }
             return;
         }
-        // FEngineLoop::Tick just finished processing deferred commands. Load Career
-        // submits this same command via the engine's FExec interface.
-        constexpr uint32_t kEngineGlobal = 0x82EAEA3C;
-        constexpr uint32_t kLogGlobal = 0x82E624D4;
-        constexpr uint32_t kEngineFExecOffset = 60;
-        constexpr uint32_t kGameEngineExec = 0x825E3248;
-        const uint32_t engine = *g_memory.Translate<u32>(kEngineGlobal);
-        const uint32_t output = *g_memory.Translate<u32>(kLogGlobal);
         if (!engine || !output)
             return;
         const std::string package = std::exchange(pendingSave, {});
-        const std::string command = "loadgame " + package + " DevId=1";
-        const uint32_t address = KernelAlloc(uint32_t((command.size() + 1) * sizeof(u16)));
-        if (!address)
-        {
-            LOGW("Startup save '{}': could not allocate the guest command", package);
-            return;
-        }
-        auto* text = g_memory.Translate<u16>(address);
-        for (size_t i = 0; i <= command.size(); ++i)
-            text[i] = uint8_t(command.c_str()[i]);
-
         LOGI("Requesting startup save '{}'", package);
-        PPCContext call = ctx;
-        call.r1.u32 = (ctx.r1.u32 - 0x100) & ~15u;
-        *g_memory.Translate<u32>(call.r1.u32) = ctx.r1.u32;
-        call.r3.u64 = engine + kEngineFExecOffset;
-        call.r4.u64 = address;
-        call.r5.u64 = output;
-        g_memory.Call(kGameEngineExec, call);
-        KernelFree(address);
-        if (!call.r3.u32)
+        if (!RunStartupCommand(ctx, engine, output, "loadgame " + package + " DevId=1"))
             LOGW("The game did not handle the startup save '{}'", package);
     }
 
@@ -344,7 +360,7 @@ namespace
             if (const auto rate = ParseLaunchFrameRate(value))
                 launchFrameRate = *rate;
             else
-                LOGW("-refreshrate requires one of 30, 60, 90, 120, 144, 165, 185, 240, or 0");
+                LOGW("-refreshrate requires one of 30, 60, 72, 90, 120, 144, 165, 185, 240, or 0");
         };
         for (size_t pos = launchArgs.find_first_not_of(kLaunchWhitespace); pos != launchArgs.npos;
             pos = launchArgs.find_first_not_of(kLaunchWhitespace, pos))
@@ -363,6 +379,13 @@ namespace
             {
                 profileGameplay = true;
                 profileComponents |= token == "-profile-components";
+            }
+            else if (token == "-no-character-shadows")
+            {
+                if (IsTitleUpdate())
+                    LOGW("-no-character-shadows requires the supported disc build");
+                else
+                    disableCharacterShadows = true;
             }
             else if (token == "-internal-res")
             {

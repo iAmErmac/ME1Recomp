@@ -32,7 +32,13 @@ namespace me1
     inline constexpr int kAnisotropicLevels[] = { 0, 2, 4, 8, 16 };
     // The frame rates offered (0: unlimited). 30 is the game's own lock in its 3D
     // scenes; above 60 is experimental.
-    inline constexpr int kFrameRates[] = { 30, 60, 90, 120, 144, 165, 185, 240, 0 };
+    inline constexpr int kFrameRates[] = {
+        30, 60,
+#ifdef __ANDROID__
+        72,
+#endif
+        90, 120, 144, 165, 185, 240, 0
+    };
     // Above 60 fps, or unlimited: the game's presents aren't held to vblanks.
     inline bool FrameRateAbove60(int frameRate) { return frameRate == 0 || frameRate > 60; }
     // Xenia's anisotropic_override for one of kAnisotropicLevels (-1: the game's own).

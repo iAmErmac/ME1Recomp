@@ -325,7 +325,7 @@ vsync = {}
 # "on"). Off while FSR Frame Generation is on (it would cost frames). On an NVIDIA GPU,
 # turning it on from "off" takes effect at the next start.
 low_latency = "{}"
-# Frames per second: 30 (the game's own lock, as on the console; the default), 60, 90, 120,
+# Frames per second: 30 (the game's default), 60, 72 (Android only), 90, 120,
 # 144, 165, 185, 240, or 0 for unlimited. The game was tuned for 30: above it is experimental.
 frame_rate = {}
 # HDR output. On an HDR display, SDR white is shown at hdr_paper_white nits and
