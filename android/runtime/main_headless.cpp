@@ -12,7 +12,6 @@
 
 #include "apu/audio_output.h"
 #include "gpu/xenia_host.h"
-#include "ui/graphics_menu.h"
 #include "xenia/gpu/d3d12/dao_frame_trace.h"
 #include "input/input.h"
 #include "kernel/function.h"
@@ -191,8 +190,6 @@ int main(int argc, char** argv)
     me1::LoadSettings(userRoot);
     VfsMountRussianText(gameRoot);
     me1::gpu::LoadXeniaLiveSettings();
-    // The Options menu's Graphics tab is patched into the menu; makes userdata/generated.
-    me1::ui::InitializeGraphicsMenu();
     if (const char* audio = getenv("ME1_AUDIO"); !audio || strcmp(audio, "null") != 0)
         me1::apu::InitializeAudioOutput();
     me1::input::Initialize();

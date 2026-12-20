@@ -9,7 +9,6 @@
 #include "kernel/thread.h"
 #include "kernel/objects.h"
 #include "settings.h"
-#include "ui/graphics_menu.h"
 #include "xenia/dao_live_settings.h"
 
 namespace me1::gpu
@@ -214,7 +213,7 @@ namespace me1::imp
 
     uint32_t VdInitializeEngines(uint32_t unk0, uint32_t callback, uint32_t arg, uint32_t pfp, uint32_t me)
     {
-        LOGI("VdInitializeEngines({:08X}, cb {:08X}, arg {:08X})", unk0, callback, arg);
+        LOGT("VdInitializeEngines({:08X}, cb {:08X}, arg {:08X})", unk0, callback, arg);
         return 1;
     }
 
@@ -223,7 +222,7 @@ namespace me1::imp
 
     void VdSetGraphicsInterruptCallback(uint32_t callback, uint32_t userData)
     {
-        LOGI("VdSetGraphicsInterruptCallback({:08X}, {:08X})", callback, userData);
+        LOGT("VdSetGraphicsInterruptCallback({:08X}, {:08X})", callback, userData);
         g_video.interruptCallback = callback;
         g_video.interruptUserData = userData;
         if (me1::gpu::XeniaActive())
@@ -232,7 +231,7 @@ namespace me1::imp
 
     void VdInitializeRingBuffer(uint32_t physicalAddress, uint32_t sizeLog2)
     {
-        LOGI("VdInitializeRingBuffer({:08X}, 2^{})", physicalAddress, sizeLog2);
+        LOGT("VdInitializeRingBuffer({:08X}, 2^{})", physicalAddress, sizeLog2);
         g_video.ringBufferBase = physicalAddress;
         g_video.ringBufferSizeLog2 = sizeLog2;
         if (me1::gpu::XeniaActive())
@@ -243,7 +242,7 @@ namespace me1::imp
 
     void VdEnableRingBufferRPtrWriteBack(uint32_t address, uint32_t blockSizeLog2)
     {
-        LOGI("VdEnableRingBufferRPtrWriteBack({:08X}, 2^{})", address, blockSizeLog2);
+        LOGT("VdEnableRingBufferRPtrWriteBack({:08X}, 2^{})", address, blockSizeLog2);
         g_video.readPointerWriteBack = address;
         g_video.writeBackBlockSizeLog2 = blockSizeLog2;
         if (me1::gpu::XeniaActive())
@@ -328,20 +327,6 @@ namespace me1::imp
     }
 }
 
-// One step of D3D's wait for a GPU fence (BlockOnFence, sub_82CD7810, e.g. in
-// Present for a frame to be done): a few cycles of delay and the GPU hang
-// check; returns nonzero to keep waiting. The render thread spent half its time
-// spinning in it, keeping a core busy (and on handhelds taking power from the
-// GPU): between the checks it now sleeps briefly.
-static void FenceWaitStepHook(PPCContext& ctx, uint8_t* base, PPCFunc* original)
-{
-    original(ctx, base);
-    if (ctx.r3.u32)
-        me1::kernel::ShortSleep(me1::kernel::kSpinSleepMicroseconds);
-}
-// (SoD) The same D3D function in SoD's XDK, instruction for instruction (DAO's was sub_82CC4338).
-// (ME1) State of Decay address, off until ME1's is found: GAME_HOOK_ONE(sub_8375C450, FenceWaitStepHook)
-
 // D3D's swap interrupt handler (runs when the GPU reaches a swap). Its argument
 // packs the front buffer address (high bits), the presentation interval (bits
 // 8-11) and the immediate-present threshold (low byte); the flip is queued for
@@ -366,97 +351,7 @@ static void SwapInterruptHook(PPCContext& ctx, uint8_t* base, PPCFunc* original)
         ctx.r3.u64 = (ctx.r3.u64 & ~uint64_t(0xFFF)) | 0x100 | 100;
     original(ctx, base);
 }
-// (SoD) The same D3D handler in SoD's XDK, instruction for instruction (DAO's was sub_82CD4218).
-// SoD presents with interval 1 already: its 30 fps cap is the engine's limiter below.
-// (ME1) The same handler in ME1's XDK, instruction for instruction. ME1 presents its 3D with
-// interval 2 like DAO, so this is what lifts its 30 fps lock.
 GAME_HOOK_ONE(sub_82233730, SwapInterruptHook)
-
-// (SoD) CryEngine's frame limiter (sub_830D0FF0, on the render thread). With sys_MaxFPS set
-// (30 on the console, from the game's own config) it waits until int(1000 / (sys_MaxFPS + 0.5))
-// ms after the last frame by spinning on the engine's timer: 32 ms, so 31.25 fps, with a core
-// busy all the while. This sleeps through that wait up to kLimiterSpinMicroseconds before the
-// frame is due and leaves the rest, and the frame time it records, to the game's own loop, so
-// the pacing stays the game's. At a frame rate other than 30 (video.frame_rate, off by default)
-// the limiter is skipped: the vblanks (60) or PaceFrames (above 60) pace the frames instead.
-constexpr uint32_t kMaxFpsCVarSlot = 0x83D5E618; // the limiter's cached ICVar* (sys_MaxFPS)
-constexpr uint32_t kLimiterSpinMicroseconds = 1500;
-static void FrameLimiterHook(PPCContext& ctx, uint8_t* base, PPCFunc* original)
-{
-    if (me1::gpu::FrameRate() != 30)
-        return;
-    static std::chrono::steady_clock::time_point s_lastFrame;
-    const uint32_t cvar = PPC_LOAD_U32(kMaxFpsCVarSlot);
-    if (cvar && s_lastFrame != std::chrono::steady_clock::time_point{})
-    {
-        // ICVar::GetIVal, the call the limiter makes itself.
-        const uint32_t getIVal = PPC_LOAD_U32(PPC_LOAD_U32(cvar) + 8);
-        const int32_t maxFps = int32_t(me1::kernel::CallGuest(getIVal, { cvar }));
-        if (maxFps > 0)
-        {
-            const auto interval = std::chrono::milliseconds(int(1000.0f / (float(maxFps) + 0.5f)));
-            const auto wake = s_lastFrame + interval - std::chrono::microseconds(kLimiterSpinMicroseconds);
-            const auto now = std::chrono::steady_clock::now();
-            if (wake > now)
-                me1::kernel::ShortSleep(
-                    uint32_t(std::chrono::duration_cast<std::chrono::microseconds>(wake - now).count()));
-        }
-    }
-    original(ctx, base);
-    s_lastFrame = std::chrono::steady_clock::now();
-}
-// (ME1) State of Decay address, off until ME1's is found: GAME_HOOK_ONE(sub_830D0FF0, FrameLimiterHook)
-
-// The game's save writer: r4 is the texture the render thread drew the save's
-// thumbnail into (or null), which it locks to write its pixels into the save
-// (scrnshot.bin). Resolves stay on the GPU, so it read zeros (black thumbnails):
-// the texture is read back from the GPU first. Its engine texture's methods, as
-// the writer uses them: +12 width, +16 height, +88 lock (level, rect, out
-// {pitch, bits}, flags), +92 unlock (level). The thumbnail is 8888 (436x256).
-constexpr uint32_t kThumbnailPixelSizeLog2 = 2;
-constexpr uint32_t kThumbnailMaxBytes = 16 << 20;
-static void SaveWriterHook(PPCContext& ctx, uint8_t* base, PPCFunc* original)
-{
-    const uint32_t texture = ctx.r4.u32;
-    const uint32_t vtable = texture && me1::gpu::XeniaActive() ? PPC_LOAD_U32(texture) : 0;
-    // Only an engine texture's (recompiled) methods.
-    uint32_t methods[4] = {};
-    bool known = vtable != 0;
-    const uint32_t offsets[4] = { 12, 16, 88, 92 };
-    for (uint32_t i = 0; known && i < 4; ++i)
-    {
-        methods[i] = PPC_LOAD_U32(vtable + offsets[i]);
-        known = me1::kernel::g_memory.FindFunction(methods[i]) != nullptr;
-    }
-    if (known)
-    {
-        const uint32_t width = uint32_t(me1::kernel::CallGuest(methods[0], { texture }));
-        const uint32_t height = uint32_t(me1::kernel::CallGuest(methods[1], { texture }));
-        // The out arguments (a RECT, 16 bytes, and {pitch, bits}, 8): at the
-        // hooked function's entry nothing lives below the stack pointer, and
-        // CallGuest's frames start 0x100 below it.
-        const uint32_t rect = ctx.r1.u32 - 48;
-        const uint32_t locked = ctx.r1.u32 - 24;
-        PPC_STORE_U32(rect, 0);
-        PPC_STORE_U32(rect + 4, 0);
-        PPC_STORE_U32(rect + 8, width);
-        PPC_STORE_U32(rect + 12, height);
-        PPC_STORE_U32(locked, 0);
-        PPC_STORE_U32(locked + 4, 0);
-        me1::kernel::CallGuest(methods[2], { texture, 0, rect, locked, 0 });
-        const uint32_t pitch = PPC_LOAD_U32(locked);
-        const uint32_t bits = PPC_LOAD_U32(locked + 4);
-        me1::kernel::CallGuest(methods[3], { texture, 0 });
-        // Whole pages: with resolution scaling only whole 32x32 tiles (4 KB at
-        // 32bpp) are read back, and a partial last one would be left out.
-        const uint64_t bytes = (uint64_t(pitch) * height + 4095) & ~uint64_t(4095);
-        if (bits && bytes && bytes <= kThumbnailMaxBytes &&
-            !me1::gpu::ReadBackGpuWrittenMemory(bits, uint32_t(bytes), kThumbnailPixelSizeLog2))
-            LOGI("Save thumbnail at {:08X}: nothing newer on the GPU, or not read back", bits);
-    }
-    original(ctx, base);
-}
-// Removed for SoD (Dragon Age: Origins addresses): GAME_HOOK(sub_82302150, tu6_sub_82332EA0, SaveWriterHook)
 
 ME1_IMPORT_AS(VdQueryVideoMode, me1::imp::VdQueryVideoMode)
 ME1_IMPORT_AS(VdQueryVideoFlags, me1::imp::VdQueryVideoFlags)
@@ -478,38 +373,6 @@ ME1_IMPORT_AS(VdPersistDisplay, me1::imp::VdPersistDisplay)
 ME1_IMPORT_AS(VdRetrainEDRAMWorker, me1::imp::VdRetrainEDRAMWorker)
 ME1_IMPORT_AS(VdRetrainEDRAM, me1::imp::VdRetrainEDRAM)
 ME1_IMPORT_AS(VdSwap, me1::imp::VdSwap)
-
-// While the temporal upscaler antialiases the 3D scene, it's rendered in one
-// tile without the game's 2xMSAA: the second predicated tile and the
-// multisampling only cost GPU time (a GPU-bound 4K frame 10.4 -> 9.3 ms).
-// sub_82661640 gives the scene's tile count, and its tile rectangles at *r4:
-// with 2xMSAA, 2 tiles, 1280x512 and 1280x208, at 82144D64 (8215E5A8 in Title
-// Update 6). It's called every frame, sets the MSAA type global itself, and the
-// engine makes its render targets from the result, so the scene can go back to
-// 2xMSAA (the upscaler failing) from one frame to the next.
-constexpr me1::kernel::GameAddress kSceneMsaaType{ 0x8316E35C, 0x8323E83C }; // D3DMULTISAMPLE_TYPE, 0: none
-constexpr me1::kernel::GameAddress kSceneTileRects{ 0x82144D64, 0x8215E5A8 }; // D3DRECT {x1, y1, x2, y2}[2]
-static void SceneTilesHook(PPCContext& ctx, uint8_t* base, PPCFunc* original)
-{
-    me1::ui::ApplyEngineGraphicsOptions(base);
-    const uint32_t rectsOut = ctx.r4.u32;
-    original(ctx, base);
-    if (ctx.r3.s32 != 2)
-        return;
-    const uint32_t rects = kSceneTileRects.Get();
-    if (me1::gpu::XeniaActive() && me1::gpu::XeniaWantsSingleSampleScene())
-    {
-        PPC_STORE_U32(kSceneMsaaType.Get(), 0);
-        PPC_STORE_U32(rects + 12, 720); // the first tile covers the screen
-        PPC_STORE_U32(rectsOut, rects);
-        ctx.r3.u64 = 1;
-    }
-    else
-    {
-        PPC_STORE_U32(rects + 12, 512);
-    }
-}
-// Removed for SoD (Dragon Age: Origins addresses): GAME_HOOK(sub_82661640, tu6_sub_826955E8, SceneTilesHook)
 
 // (ME1) D3D's GetData for an occlusion query (type 9): the game asks whether a primitive was visible.
 // The query object (r3) holds the device at +0 and the type at +4; r4 is the DWORD the sample count

@@ -74,3 +74,28 @@ invalid_instructions = [
     { data = 0x82BE69B0, size = 8 }, # exception-handler record (1 function)
     { data = 0x00485645, size = 0x194 }, # data block at the end of .text (0x82D7DF90-0x82D7E124), as in DAO
 ]
+
+# Disc FSceneRenderTargets minimum size and the Scaleform viewport constructor.
+[[midasm_hook]]
+address = 0x823D0D08
+name = "ME1KeepSceneTargets"
+registers = ["r9", "r11"]
+jump_address_on_true = 0x823D0D80
+
+[[midasm_hook]]
+address = 0x823D0D20
+name = "ME1SceneTargetWidth"
+registers = ["r9"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x823D0D30
+name = "ME1SceneTargetHeight"
+registers = ["r11"]
+after_instruction = true
+
+[[midasm_hook]]
+address = 0x82238F38
+name = "ME1ScaleformViewportSize"
+registers = ["r10", "r11"]
+after_instruction = true

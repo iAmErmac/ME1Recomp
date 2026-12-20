@@ -106,6 +106,10 @@ Add `-package-lzo native` to try faster package decompression on the supported A
 disc build. The game uses its original decoder for blocks outside the native decoder's
 supported path. Remove the option to use the original decoder for every block.
 
+Add `-internal-res 960x544` to render the scene at a lower internal resolution on the
+standalone Android disc build. Remove the option and restart to return to 1280×720.
+Regenerate the PPC sources after updating `config/ME1.toml` to include the scene hooks.
+
 Use `-showfps` or `-showfps 1` for the compact game swap counter, or `-showfps 2` to
 also show the current Android panel refresh. The counter measures game swap submissions,
 not physical scanout, so use the panel field and device tools when checking presentation.
@@ -114,6 +118,18 @@ Add `-developer 1` to write developer diagnostics to `userdata/me1.log`. They ar
 off by default. Remove the option or use `-developer 0` to disable them on the next
 launch. Exhaustive guest kernel import tracing uses the separate `ME1_TRACE` and
 `ME1_TRACE_AFTER` process environment settings.
+
+On the supported Android disc build, use `-developer 1 -profile-gameplay` to log
+inclusive guest CPU and wall time every 600 ticks in `userdata/me1.log`. The report
+includes tick wall p50/p95/p99 and counts over 16.67 and 33.33 ms. These measure
+game tick duration, not GPU time or displayed frame intervals.
+
+Use `-developer 1 -profile-components` for the same report plus skeletal mesh,
+animation node, pose and light environment timings. This samples every 17th tick
+within each report window. The two stale groups split skeletal time for meshes
+last rendered at least a second ago by whether the engine requires offscreen
+pose updates. Nested scopes overlap and timing adds overhead.
+Remove the profiling options for throughput comparisons.
 
 ## Licence
 

@@ -16,6 +16,15 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$GradleHome = Join-Path $Root 'build/gradle-home'
+$GradleTemp = Join-Path $GradleHome 'tmp'
+
+function Test-AndroidBuildSpace {
+    $Drive = [System.IO.DriveInfo]::new([System.IO.Path]::GetPathRoot($Root))
+    if ($Drive.AvailableFreeSpace -lt 12GB) {
+        throw "Android build needs 12 GiB free on $($Drive.Name) (10 GiB reserve plus 2 GiB working space)."
+    }
+}
 if (!$XDroid360Root) {
     $XDroid360Root = Join-Path $Root 'build/deps/XDroid360'
 }
@@ -39,6 +48,7 @@ if (!(Test-Path -LiteralPath (Join-Path $PpcDir 'ppc_func_mapping.cpp') -PathTyp
     throw 'Generated PPC sources are missing. Run scripts/recompile_game.py first.'
 }
 
+Test-AndroidBuildSpace
 cmake -G Ninja -S (Join-Path $Root 'android/app/cpp') -B $BuildDir `
     "-DCMAKE_MAKE_PROGRAM=$Ninja" "-DCMAKE_TOOLCHAIN_FILE=$Toolchain" `
     -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static `
@@ -63,5 +73,30 @@ if ($ShaderLibrary) {
     $GradleArgs += "-Pme1.shaderLibrary=$ShaderLibrary"
 }
 if ($Offline) { $GradleArgs += '--offline' }
-& $Gradle @GradleArgs
-exit $LASTEXITCODE
+Test-AndroidBuildSpace
+New-Item -ItemType Directory -Path $GradleTemp -Force | Out-Null
+$PreviousHome = $env:GRADLE_USER_HOME
+$PreviousReadOnly = $env:GRADLE_RO_DEP_CACHE
+$PreviousTemp = $env:TEMP
+$PreviousTmp = $env:TMP
+try {
+    # Reuse installed dependency files offline without copying a whole user home.
+    if ($Offline -and !$PreviousReadOnly -and $PreviousHome -and
+        [System.IO.Path]::GetFullPath($PreviousHome).TrimEnd('\', '/') -ne $GradleHome -and
+        (Test-Path -LiteralPath (Join-Path $PreviousHome 'caches/modules-2') -PathType Container)) {
+        $env:GRADLE_RO_DEP_CACHE = Join-Path $PreviousHome 'caches'
+    }
+    $env:GRADLE_USER_HOME = $GradleHome
+    $env:TEMP = $GradleTemp
+    $env:TMP = $GradleTemp
+    Write-Host "Gradle user home: $GradleHome"
+    & $Gradle --gradle-user-home $GradleHome "-Djava.io.tmpdir=$GradleTemp" @GradleArgs
+    $GradleResult = $LASTEXITCODE
+}
+finally {
+    $env:GRADLE_RO_DEP_CACHE = $PreviousReadOnly
+    $env:GRADLE_USER_HOME = $PreviousHome
+    $env:TEMP = $PreviousTemp
+    $env:TMP = $PreviousTmp
+}
+exit $GradleResult

@@ -1,11 +1,11 @@
-// The app's entry point (phase 5): ME1Recomp's main.cpp as an SDL3 Android application.
+// The app's entry point: ME1Recomp's main.cpp as an SDL3 Android application.
 // SDL's Java side starts this on its own thread, which becomes Xenia's UI thread: the
 // window is SDL's, the presenter paints into its surface, gamepads and audio are SDL's,
 // and the recompiled main thread runs on a thread of its own with a stack as deep as the
 // guest's. No launcher, no mods, no ImGui overlays yet (app_stubs.cpp).
 //
 // Arguments from GameActivity: the install folder (game/ and userdata/ in it) and the
-// options below; environment (DAO_*) as the headless build takes it.
+// options below; ME1_* environment overrides as in the headless build.
 //   --vulkan-driver=<abs path>   a Vulkan HAL driver (a Turnip build) through the private
 //                                loader instead of the phone's own
 //   --native-lib-dir=<dir>       the app's native library directory (libvkdriverhook.so)
@@ -14,7 +14,6 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
-#include <android/log.h>
 #include <charconv>
 #include <cerrno>
 #include <csignal>
@@ -27,10 +26,10 @@
 #include "apu/audio.h"
 #include "apu/audio_output.h"
 #include "content/content.h"
+#include "gpu/scene_resolution.h"
 #include "gpu/video.h"
 #include "gpu/xenia_host.h"
 #include "xenia/base/cvar.h"
-#include "xenia/gpu/d3d12/dao_frame_trace.h"
 #include "input/input.h"
 #include "kernel/function.h"
 #include "kernel/game_build.h"
@@ -43,9 +42,9 @@
 #include "profiler.h"
 #include "settings.h"
 #include "text.h"
-#include "ui/graphics_menu.h"
 
 #include "sdl_window.h"
+#include "gameplay_profile.h"
 #include "package_decode.h"
 #include "vulkan_private_loader.h"
 #include "xenia_host_android.h"
@@ -183,7 +182,7 @@ namespace
 
     void LoadAtStartup(PPCContext& ctx, uint8_t* base, PPCFunc* original)
     {
-        original(ctx, base);
+        me1::app::RunProfiledTick(ctx, base, original);
         me1::app::ReportStartupPackageDecode();
         if (pendingSave.empty())
             return;
@@ -337,6 +336,8 @@ namespace
         std::string guestArgs;
         std::string package;
         std::optional<bool> developer;
+        bool profileGameplay = false;
+        bool profileComponents = false;
         bool loadRequested = false;
         bool loadValid = true;
         const auto setLaunchFrameRate = [](std::string_view value) {
@@ -357,6 +358,27 @@ namespace
                     LOGW("-skipintro requires the supported disc build");
                 else
                     skipIntroLogos = true;
+            }
+            else if (token == "-profile-gameplay" || token == "-profile-components")
+            {
+                profileGameplay = true;
+                profileComponents |= token == "-profile-components";
+            }
+            else if (token == "-internal-res")
+            {
+                const size_t value = launchArgs.find_first_not_of(kLaunchWhitespace, pos);
+                if (value == launchArgs.npos || launchArgs[value] == '-')
+                {
+                    LOGW("-internal-res requires 960x544");
+                    continue;
+                }
+                pos = LaunchTokenEnd(launchArgs, value);
+                if (launchArgs.substr(value, pos - value) != "960x544")
+                    LOGW("-internal-res requires 960x544");
+                else if (IsTitleUpdate())
+                    LOGW("-internal-res requires the supported disc build");
+                else
+                    me1::gpu::EnableLowSceneResolution();
             }
             else if (token == "-showfps")
             {
@@ -446,6 +468,13 @@ namespace
             me1::log::SetDeveloperTracing(*developer);
             if (*developer)
                 LOGI("Developer tracing enabled");
+        }
+        if (profileGameplay)
+        {
+            if (developer.value_or(false) && !IsTitleUpdate())
+                me1::app::EnableGameplayProfile(profileComponents);
+            else
+                LOGW("Gameplay profiling requires -developer 1 and the supported disc build");
         }
         if (loadRequested && loadValid)
             ConfigureStartupSave(std::move(package), guestArgs, userRoot);
@@ -567,8 +596,6 @@ int main(int argc, char* argv[])
         }
         if (!model[0] || strncmp(model, "Adreno8", 7) == 0)
             setenv("TU_DEBUG", "sysmem", 0);
-        __android_log_print(ANDROID_LOG_INFO, "DAODroid", "GPU %s, TU_DEBUG=%s", model[0] ? model : "(unknown)",
-            getenv("TU_DEBUG") ? getenv("TU_DEBUG") : "(unset)");
     }
     const Options options = ParseOptions(argc, argv);
     // The launcher keeps its installRoot/game layout. The standalone APK opts into the
@@ -578,9 +605,6 @@ int main(int argc, char* argv[])
     std::error_code ec;
     fs::create_directories(userRoot, ec);
     me1::log::Init(userRoot / "me1.log");
-    __android_log_print(ANDROID_LOG_INFO, "DAODroid", "install folder %s, log in userdata/me1.log",
-        me1::Utf8(options.installRoot).c_str());
-
     LOGI("Mass Effect 1 recomp (Android app) - game {}, user data {}", me1::Utf8(gameRoot), me1::Utf8(userRoot));
     LOGI("Host: {} byte pages", sysconf(_SC_PAGESIZE));
     if (!fs::exists(gameRoot / "default.xex", ec))
@@ -660,7 +684,6 @@ int main(int argc, char* argv[])
             launchArgs))
         return 1;
     StartTimeStampThread();
-    // (SoD) The XMA hardware registers SoD's XDK drives (PHASE3_LOG.md, blocker 4), as main.cpp.
     me1::apu::InitializeXmaHardware();
 
     me1::LoadSettings(userRoot);
@@ -672,8 +695,6 @@ int main(int argc, char* argv[])
         cvars::dao_gpu_renderer = "native";
     VfsMountRussianText(gameRoot);
     me1::gpu::LoadXeniaLiveSettings();
-    // The Options menu's Graphics tab is patched into the menu (and the menu movies made).
-    me1::ui::InitializeGraphicsMenu();
     if (const char* audio = getenv("ME1_AUDIO"); !audio || strcmp(audio, "null") != 0)
         me1::apu::InitializeAudioOutput();
     me1::input::Initialize();
@@ -716,26 +737,6 @@ int main(int argc, char* argv[])
                 std::this_thread::sleep_for(std::chrono::seconds(seconds));
                 LOGI("---- thread dump ----");
                 DumpThreads();
-            }
-        }).detach();
-    }
-    // ME1_CAPTURE_EVERY=<seconds>: save the presented frame to userdata/capture_N.png.
-    if (const char* every = getenv("ME1_CAPTURE_EVERY"))
-    {
-        const int seconds = std::max(1, atoi(every));
-        std::thread([seconds, userRoot] {
-            for (int n = 1;; n++)
-            {
-                std::this_thread::sleep_for(std::chrono::seconds(seconds));
-                const auto path = userRoot / fmt::format("capture_{}.png", n);
-                // With the draws of a recent frame: submitted by the game, skipped by
-                // VIZ queries, failed in the backend, issued to the GPU.
-                xe::gpu::dao_trace::FrameStats stats;
-                const uint32_t swaps = xe::gpu::dao_trace::SwapCount();
-                const bool haveStats = swaps >= 4 && xe::gpu::dao_trace::GetFrameStats(swaps - 3, stats);
-                LOGI("Capture {}: {} (swap {}: {} draws submitted, {} viz-skipped, {} failed, {} issued)",
-                    me1::Utf8(path), me1::gpu::CaptureFrame(path) ? "ok" : "failed", haveStats ? stats.swap : 0,
-                    stats.submitted, stats.viz_skipped, stats.failed, stats.issued);
             }
         }).detach();
     }

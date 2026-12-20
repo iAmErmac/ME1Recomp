@@ -1,8 +1,7 @@
 #pragma once
 // Cheats (cheats.cpp, its overlay cheats_overlay.cpp): the developers' own debug
 // scripts, still in the game (the PC version's console ran them with "runscript"),
-// run through the game's script engine from a menu over the paused game. Opened
-// from the Options menu's Graphics tab (graphics_menu.cpp) or with F7.
+// run through the game's script engine from a menu over the paused game.
 
 #include <cstdint>
 #include <string_view>

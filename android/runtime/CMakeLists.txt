@@ -71,6 +71,32 @@ set(XDROID360_GEN_DIR ${CMAKE_BINARY_DIR}/xenia-vulkan/gen)
 add_subdirectory(${XDROID360_ROOT}/native-renderer ${CMAKE_BINARY_DIR}/native-renderer)
 add_dependencies(native-renderer xenia-spirv-shaders)
 
+# The reduced scene resolves to the corner of the full guest front buffer.
+# Sample in source texels for that crop. Keep the pinned renderer checkout read-only.
+set(_native_targets "${XDROID360_ROOT}/native-renderer/src/nfsmw_nativo_destinos.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_native_targets}")
+file(READ "${_native_targets}" _targets_source)
+set(_output_uv [=[    struct {
+      int32_t desplazamiento[2];
+      float inverso[2];
+    } bilineal = {{0, 0}, {1.0f / float(ancho), 1.0f / float(alto)}};]=])
+string(FIND "${_targets_source}" "${_output_uv}" _output_uv_offset)
+if (_output_uv_offset EQUAL -1)
+    message(FATAL_ERROR "The native renderer's front-buffer sampling contract has changed.")
+endif()
+set(_cropped_output_uv [=[    const bool recortar = me1::gpu::LowSceneResolutionEnabled() && ancho < origen.ancho && alto < origen.alto;
+    struct {
+      int32_t desplazamiento[2];
+      float inverso[2];
+    } bilineal = {{0, 0}, {1.0f / float(recortar ? origen.ancho : ancho), 1.0f / float(recortar ? origen.alto : alto)}};]=])
+string(REPLACE "${_output_uv}" "${_cropped_output_uv}" _targets_source "${_targets_source}")
+set(_cropped_targets "${CMAKE_CURRENT_BINARY_DIR}/nfsmw_nativo_destinos.cpp")
+file(GENERATE OUTPUT "${_cropped_targets}" CONTENT "#include \"gpu/scene_resolution.h\"\n${_targets_source}")
+get_target_property(_native_sources native-renderer SOURCES)
+list(REMOVE_ITEM _native_sources src/nfsmw_nativo_destinos.cpp)
+set_property(TARGET native-renderer PROPERTY SOURCES ${_native_sources} "${_cropped_targets}")
+target_include_directories(native-renderer PRIVATE "${ME1_SRC}")
+
 # ---------------------------------------------------------------- XenonUtils (XEX loading)
 
 add_library(XenonUtils STATIC
@@ -136,13 +162,13 @@ add_library(daodroid-runtime STATIC
     ${ME1_SRC}/apu/xma_trace.cpp
     ${ME1_SRC}/gpu/command_processor.cpp
     ${ME1_SRC}/gpu/video.cpp
+    ${ME1_SRC}/gpu/scene_resolution.cpp
     ${ME1_SRC}/gpu/camera_fov.cpp
     ${ME1_SRC}/gpu/xenia_memory.cpp
     ${ME1_SRC}/content/installed.cpp
     ${ME1_SRC}/content/save_backups.cpp
     ${ME1_SRC}/ui/erf.cpp
     ${ME1_SRC}/ui/menu_movies.cpp
-    ${ME1_SRC}/ui/graphics_menu.cpp
     ${ME1_SRC}/settings.cpp
     ${ME1_SRC}/files.cpp
     ${ME1_SRC}/log.cpp

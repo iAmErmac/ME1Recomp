@@ -12,7 +12,6 @@
 #include "launcher/launcher.h"
 #include "mods/mods.h"
 #include "mods/convert/convert.h"
-#include "ui/graphics_menu.h"
 #include "ui/keyboard.h"
 #include "ui/cheats.h"
 #include "program.h"
@@ -345,8 +344,6 @@ int main(int argc, char** argv)
         me1::mods::Apply(modsRoot,
             me1::mods::Scan(modsRoot, me1::GetSettings().mods, nullptr, me1::mods::Detail::Loading));
     }
-    // The Options menu's Graphics tab is patched into the menu the mods leave.
-    me1::ui::InitializeGraphicsMenu();
     // ME1_AUDIO=null runs without sound output.
     if (const char* audio = getenv("ME1_AUDIO"); !audio || strcmp(audio, "null") != 0)
         me1::apu::InitializeAudioOutput();

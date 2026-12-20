@@ -19,7 +19,6 @@
 #include "xenia/dao_live_settings.h"
 #include "xenia/gpu/d3d12/d3d12_command_processor.h"
 #include "xenia/gpu/d3d12/d3d12_graphics_system.h"
-#include "xenia/gpu/d3d12/dao_upscale.h"
 #include "xenia/gpu/xenos.h"
 #include "xenia/memory.h"
 #include "xenia/ui/d3d12/dao_low_latency.h"
@@ -353,11 +352,6 @@ namespace me1::gpu
         PrepareGuestWrite(address, uint32_t(data.size()));
         memcpy(g_memory.Translate<uint8_t>(address), data.data(), data.size());
         return true;
-    }
-
-    bool XeniaWantsSingleSampleScene()
-    {
-        return xe::gpu::d3d12::DaoUpscaler::WantsSingleSampleScene();
     }
 
     void XeniaWriteSwapPacket(uint32_t buffer, uint32_t fetchConstant, uint32_t frontBufferVirtual,

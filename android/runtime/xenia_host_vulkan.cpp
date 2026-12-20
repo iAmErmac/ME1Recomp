@@ -33,6 +33,7 @@
 #include "xenia/ui/windowed_app_context.h"
 
 #include "native_host.h"
+#include "gpu/scene_resolution.h"
 #include "xenia_host_android.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -326,11 +327,6 @@ namespace me1::gpu
         return true;
     }
 
-    bool XeniaWantsSingleSampleScene()
-    {
-        return false;
-    }
-
     void XeniaWriteSwapPacket(uint32_t buffer, uint32_t fetchConstant, uint32_t frontBufferVirtual,
         uint32_t width, uint32_t height)
     {
@@ -342,6 +338,14 @@ namespace me1::gpu
         xe::copy_and_swap_32_unaligned(&fetch, g_memory.Translate<uint32_t>(fetchConstant), 6);
         const uint32_t frontBufferPhysical = PhysicalAddressOf(frontBufferVirtual);
         fetch.base_address = frontBufferPhysical >> 12;
+
+        if (native::Active() && LowSceneResolutionEnabled())
+        {
+            // The game still reads the full front buffer in some cinematics. Present the
+            // resolved scene rectangle while leaving the guest texture header intact.
+            width = std::min(width, kLowSceneWidth);
+            height = std::min(height, kLowSceneHeight);
+        }
 
         auto* dwords = g_memory.Translate<xe::be<uint32_t>>(buffer);
         uint32_t offset = 0;
