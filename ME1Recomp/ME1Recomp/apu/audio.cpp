@@ -46,10 +46,22 @@ namespace me1::apu
         // Xenia's default X_AUDIO_FLAGS: DolbyDigital | DolbyProLogic.
         constexpr uint32_t kSpeakerConfig = 0x00010001;
 
-        // The worker skips the callback while this many frames wait for the host.
+        // The worker skips the callback while this many frames wait for the host: 8 (43 ms),
+        // or more for a device that takes more at a time (WorkerQueueLimit).
         constexpr size_t kWorkerQueueLimit = 8;
-        // If nothing consumes the queue, the oldest frames are dropped beyond this.
-        constexpr size_t kQueueDropLimit = 16;
+        // The most the queue grows to for a device's portions: 64 frames, 341 ms.
+        constexpr size_t kWorkerQueueMax = 64;
+        // If nothing consumes the queue, the oldest frames are dropped beyond the worker's limit
+        // plus this.
+        constexpr size_t kQueueDropMargin = 8;
+        // The largest request of the host's device, in frames (NoteDeviceRequest).
+        std::atomic<uint32_t> g_deviceRequest{ 0 };
+
+        // Two of the device's portions on top of the usual 8: one being played, one to come.
+        size_t WorkerQueueLimit()
+        {
+            return std::min(kWorkerQueueMax, kWorkerQueueLimit + 2 * size_t(g_deviceRequest.load(std::memory_order_relaxed)));
+        }
 
         // When the host last asked for a frame (steady_clock ticks; 0: never). With no
         // consumer (no output device, ME1_AUDIO=null) the callbacks run regardless, as
@@ -106,13 +118,13 @@ namespace me1::apu
         {
             static std::atomic<bool> s_logged{ false };
             if (!s_logged.exchange(true))
-                LOGW("XAudio: frame queue full ({} frames), skipping render callbacks until it drains", kWorkerQueueLimit);
+                LOGW("XAudio: frame queue full ({} frames), skipping render callbacks until it drains", WorkerQueueLimit());
         }
 
         void RunClientCallbacks()
         {
             std::lock_guard lock(g_clientMutex);
-            if (HostConsumerLive() && QueuedFrames() >= kWorkerQueueLimit)
+            if (HostConsumerLive() && QueuedFrames() >= WorkerQueueLimit())
             {
                 LogQueueFullOnce();
                 return;
@@ -686,6 +698,19 @@ namespace me1::apu
         std::lock_guard lock(g_frameMutex);
         return uint32_t(g_frames.size());
     }
+
+    void NoteDeviceRequest(uint32_t frames)
+    {
+        uint32_t seen = g_deviceRequest.load(std::memory_order_relaxed);
+        while (frames > seen && !g_deviceRequest.compare_exchange_weak(seen, frames, std::memory_order_relaxed))
+        {
+        }
+        if (frames > seen)
+        {
+            LOGI("Audio output: the device takes up to {} frames ({} ms) at a time; the queue holds up to {} frames",
+                frames, frames * 16 / 3, WorkerQueueLimit());
+        }
+    }
 }
 
 namespace me1::imp
@@ -783,7 +808,7 @@ namespace me1::imp
 
         std::lock_guard lock(g_frameMutex);
         g_frames.push_back(frame);
-        while (g_frames.size() > kQueueDropLimit)
+        while (g_frames.size() > WorkerQueueLimit() + kQueueDropMargin)
             g_frames.pop_front();
 
         APU_LOG_FIRST("XAudioSubmitRenderDriverFrame client {}", index);

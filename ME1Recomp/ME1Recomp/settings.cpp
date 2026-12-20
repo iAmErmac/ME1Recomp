@@ -248,6 +248,7 @@ namespace me1
         s.hdrHighQuality = video["hdr_quality"].value_or(std::string()) == HdrQualityName(true);
         s.windowWidth = video["window_width"].value_or(s.windowWidth);
         s.windowHeight = video["window_height"].value_or(s.windowHeight);
+        s.audioLowLatency = table["audio"]["low_latency"].value_or(s.audioLowLatency);
 
         if (const auto* mods = table["mods"].as_array())
         {
@@ -354,6 +355,12 @@ conversation_fov = {}
 fullscreen = {}
 window_width = {}
 window_height = {}
+
+[audio]
+# Android: AAudio's low-latency stream (true) instead of the shared one (false, the default).
+# Try it if the sound is noisy on a phone; the shared stream goes through the phone's own
+# audio processing.
+low_latency = {}
 )",
             s.showLauncher, s.checkForUpdates,
             s.updateChannelChosen ? fmt::format("update_channel = \"{}\"", UpdateChannelName(s.updateChannel))
@@ -363,7 +370,7 @@ window_height = {}
             s.vsync, LowLatencyName(s.lowLatency), s.frameRate,
             s.hdr, s.hdrPaperWhite, s.hdrPeak, HdrQualityName(s.hdrHighQuality), s.anisotropicFiltering, s.shadows, s.postProcessing,
             MotionBlurName(s.motionBlur), s.fov, s.conversationFov, s.fullscreen,
-            s.windowWidth, s.windowHeight);
+            s.windowWidth, s.windowHeight, s.audioLowLatency);
         out += "\n# Mods: folders under mods/, in load order (later mods win over earlier ones).\n";
         for (const auto& mod : s.mods)
             out += fmt::format("[[mods]]\nfolder = {}\nenabled = {}\n\n", Quote(mod.folder), mod.enabled);

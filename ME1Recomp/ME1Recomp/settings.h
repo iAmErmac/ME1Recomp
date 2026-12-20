@@ -138,6 +138,13 @@ namespace me1
         int windowWidth = 1280;
         int windowHeight = 720;
 
+        // ([audio] low_latency, set by the Android launcher) AAudio's low-latency stream
+        // instead of the shared one. The shared stream goes through the phone's own audio
+        // processing and can be refused or taken back at startup on some phones; the
+        // low-latency one bypasses that processing, which sounds cleaner on others (a
+        // MediaTek phone's noisy sound). Android only.
+        bool audioLowLatency = false;
+
         std::vector<ModState> mods;
     };
 

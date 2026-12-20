@@ -177,6 +177,7 @@ add_library(daodroid-runtime STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/profiler.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xenia_host_vulkan.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/native_host.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/pipeline_seed.cpp
     ${ME1_SRC}/gpu/native_hooks.cpp)
 target_include_directories(daodroid-runtime PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
@@ -209,6 +210,14 @@ endif()
 target_compile_definitions(daodroid-runtime PRIVATE XDROID360_NATIVE_RENDERER=1)
 set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/native_host.cpp ${ME1_SRC}/gpu/native_hooks.cpp
     PROPERTIES INCLUDE_DIRECTORIES "${XDROID360_ROOT}/native-renderer/compat;${XDROID360_ROOT}/native-renderer/src")
+# The pipeline prewarm list recorded on a phone (pipeline_seed.cpp), built into the library. Without
+# the file the runtime seeds nothing.
+set(ME1_PIPELINE_SEED ${CMAKE_CURRENT_SOURCE_DIR}/pipeline_seed/me1_pipelines_seed.bin)
+if (EXISTS ${ME1_PIPELINE_SEED})
+    set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/pipeline_seed.cpp PROPERTIES
+        COMPILE_DEFINITIONS "ME1_PIPELINE_SEED_FILE=\"${ME1_PIPELINE_SEED}\""
+        OBJECT_DEPENDS ${ME1_PIPELINE_SEED})
+endif()
 
 # ---------------------------------------------------------------- headless front end
 

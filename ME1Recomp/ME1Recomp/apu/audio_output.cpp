@@ -6,6 +6,7 @@
 #include "stdafx.h"
 #include "apu/audio.h"
 #include "apu/audio_output.h"
+#include "settings.h"
 
 #include <SDL3/SDL.h>
 
@@ -80,6 +81,8 @@ namespace me1::apu
         void SDLCALL FeedDevice(void*, SDL_AudioStream* stream, int additionalAmount, int)
         {
             constexpr int kOutputBytes = int(kFrameChannelSamples * kOutputChannels * sizeof(float));
+            if (additionalAmount > 0)
+                NoteDeviceRequest(uint32_t((additionalAmount + kOutputBytes - 1) / kOutputBytes));
             float planar[kFrameSampleCount];
             float stereo[kFrameChannelSamples * kOutputChannels];
             while (additionalAmount > 0)
@@ -135,8 +138,13 @@ namespace me1::apu
         // AAudio's low-latency mode hands out an exclusive (MMAP) stream that Android may refuse or
         // take back at startup ("AAUDIO_ERROR_DISCONNECTED", "stream was probably stolen": a player's
         // Galaxy S23 Ultra started DAO silent until a relaunch). The game buffers audio anyway, so the
-        // shared stream's few extra milliseconds don't matter.
-        SDL_SetHint(SDL_HINT_ANDROID_LOW_LATENCY_AUDIO, "0");
+        // shared stream's few extra milliseconds don't matter: it's the default. Some phones' own
+        // audio processing makes the shared stream noisy, though (a MediaTek phone on Android 16):
+        // [audio] low_latency, the launcher's switch, picks the low-latency stream there.
+        const bool lowLatency = GetSettings().audioLowLatency;
+        SDL_SetHint(SDL_HINT_ANDROID_LOW_LATENCY_AUDIO, lowLatency ? "1" : "0");
+        LOGI("Audio output: AAudio {} ([audio] low_latency = {})", lowLatency ? "low-latency stream" : "shared stream",
+            lowLatency);
 #endif
         if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
         {
